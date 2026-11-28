@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.46";
+  const version = "Alpha 0.8.47";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -33,8 +33,11 @@
         note:{ en:"A clock on the main screen: green — to full charge, orange — to the cut-off, grey — if the grid goes down.",
           uk:"Годинник на головному екрані: зелений — до повного заряду, помаранчевий — до порогу, сірий — якщо зникне мережа." } },
       { id:"button-panel", label:{ en:"Button panel", uk:"Панель кнопок" },
-        note:{ en:"A strip under the screen opens a row of up to 5 cells. Cells are set in the card editor → «Panel».",
-          uk:"Смужка під екраном відкриває рядок до 5 клітинок. Клітинки налаштовуються в редакторі картки → «Панель»." } },
+        note:{ en:"The «ON» circle opens a row of up to 5 cells. Cells are set in the card editor → «Panel».",
+          uk:"Коло «ON» відкриває рядок до 5 клітинок. Клітинки налаштовуються в редакторі картки → «Панель»." } },
+      { id:"air-raid", label:{ en:"Air raid alert", uk:"Повітряна тривога" },
+        note:{ en:"The house glows green / yellow / red. Entities: card editor → «Main screen» → «Screen» → «Air raid alert».",
+          uk:"Будиночок світиться зеленим / жовтим / червоним. Сутності: редактор → «Головний екран» → «Екран» → «Повітряна тривога»." } },
     ] },
   ];
   const workshopKey = "deye-lcd-tehnika:workshop";
@@ -95,6 +98,22 @@
   const weekdays = { Mon: "Пн", Tue: "Вт", Wed: "Ср", Thu: "Чт", Fri: "Пт", Sat: "Сб", Sun: "Нд" };
   const modelLabel = (model) => model === 160 ? "Deye 80 + 80 кВт (160 кВт)" : `Deye ${model} кВт`;
   const pair = (en, uk) => ({ en, uk });
+  // 0.8.47 · Air raid alert: three on/off entities (e.g. «Air», «Air (yellow)», «Air (red)»); on = active.
+  const alarmFields = [
+    { key:"alarm_air", label:pair("Alert", "Тривога"), note:pair("general · optional", "загальна · необов'язково"), tone:"air" },
+    { key:"alarm_yellow", label:pair("Yellow level", "Жовтий рівень"), note:pair("Air (yellow)", "Air (yellow)"), tone:"yellow" },
+    { key:"alarm_red", label:pair("Red level", "Червоний рівень"), note:pair("Air (red)", "Air (red)"), tone:"red" },
+  ];
+  function alarmLevel(config, states) {
+    const bound = alarmFields.filter(({ key }) => typeof config?.[key] === "string" && config[key]);
+    if (!bound.length) return "";
+    const on = (key) => String(states[config?.[key]]?.state ?? "").toLowerCase() === "on";
+    if (on("alarm_red")) return "red";
+    if (on("alarm_yellow")) return "yellow";
+    // A general alert without a level entity counts as red; with level entities it is at least yellow.
+    if (on("alarm_air")) return config.alarm_yellow || config.alarm_red ? "yellow" : "red";
+    return "green";
+  }
   const page = (title, caption, controls, extra = []) => ({ title, caption, controls, extra });
   const number = (name, en, uk, x, y, w, unit = "", h = 26) => ({
     name, label: pair(en, uk), x, y, w, h, unit, kind: "number", domain: "number",
@@ -688,6 +707,14 @@
   const sceneScale = 268 / 1024;
   const scenePoint = (x, y) => [-1 + x * sceneScale, y * sceneScale];
   // 0.8.37 · Orange beacon on the repair truck cab (pictures with no grid).
+  // 0.8.47 · Air raid alert in 3D: a coloured glow on the ground around the house and a small siren on the roof.
+  const alarmHalo3d = ([x, y], rx, ry) => `<g class="alarm3d" aria-hidden="true"><ellipse class="a3-halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx}" ry="${ry}"/></g>`;
+  const alarmSiren3d = ([x, y], r) => `<g class="alarm3d" aria-hidden="true"><g class="a3-siren" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
+    <circle class="a3-siren-glow" cy="${(-r * .6).toFixed(1)}" r="${(r * 2.8).toFixed(1)}"/>
+    <path class="a3-siren-core" d="M${-r} 0A${r} ${r * 1.15} 0 0 1 ${r} 0Z"/>
+    <rect class="a3-siren-base" x="${(-r * 1.35).toFixed(2)}" y="0" width="${(r * 2.7).toFixed(2)}" height="${(r * .55).toFixed(2)}" rx="${(r * .2).toFixed(2)}"/>
+    <path class="a3-siren-shine" d="M${(-r * .45).toFixed(2)} ${(-r * .25).toFixed(2)}Q${(-r * .4).toFixed(2)} ${(-r * .85).toFixed(2)} 0 ${(-r * .95).toFixed(2)}"/></g></g>`;
+  const alarm3d = (halo, rx, ry, siren, r) => alarmHalo3d(halo, rx, ry) + alarmSiren3d(siren, r);
   const beacon3d = ([x, y], r) => `<g class="beacon3d" transform="translate(${x.toFixed(2)} ${y.toFixed(2)})"><circle class="bc-halo" r="${(r * 2.6).toFixed(2)}"/><circle class="bc-core" r="${r}"/></g>`;
   const sceneGridWires = [
     [["M", 1340, 280], ["Q", 1262, 340, 1186, 305], ["Q", 1095, 330, 1010, 354]],
@@ -936,7 +963,9 @@
       <rect class="hit" fill-opacity="0" x="-54" y="-47" width="108" height="107" rx="4"/>
       <g class="look3d-only" aria-hidden="true">
         <g class="sep3d">
+          ${icon === "house" ? alarmHalo3d([0, 18], 40, 13) : ""}
           <image class="obj3d" x="-37" y="-42" width="74" height="74" data-obj3d="${object3d[icon] ?? ""}"/>
+          ${icon === "house" ? alarmSiren3d([1.5, -30], 2.6) : ""}
           <g class="anim3d">${anim3d(icon)}</g>
           ${icon === "grid" ? poleWires("pole_tile_", tileGridWires, (x, y) => [-37 + 74 * x / 1254, -42 + 74 * y / 1254], .55) : ""}
           ${icon === "grid" ? beacon3d([-37 + 74 * 552 / 1254, -42 + 74 * 860 / 1254], .65) : ""}
@@ -954,6 +983,7 @@
       <path class="track" d="${track}"/>
       <path class="fill" fill="none" stroke="url(#deye-lcd-arc)"/>
       <path class="technika-only fill-gloss" fill="none" stroke="url(#deye-technika-gloss)" stroke-width="8.4" stroke-linecap="round" aria-hidden="true"/>
+      ${icon === "house" ? `<g class="alarm-glow" aria-hidden="true">${dialIcon(icon)}</g>` : ""}
       <g class="symbol ${isBattery ? "single-battery" : ""}" transform="translate(0 ${isBattery ? "11" : "0"})">${dialIcon(icon)}</g>
       ${isBattery ? `<g class="dual-battery">
         <g class="symbol" transform="translate(0 4) scale(1.45)">${dialIcon("dual")}</g>
@@ -2923,6 +2953,27 @@
     .bat-time { transform:translate(var(--bt-shift, -17px), -29.5px); pointer-events:none; }
     :host([data-theme="technika"]) .bat-time { transform:translate(var(--bt-shift, -17px), 26.5px); }
     .bat-time[hidden] { display:none; }
+    /* 0.8.47 · Air raid alert: neon outline and glow around the house (КЛАСіК, ТЕХНіКА); a halo and a siren in 3D. */
+    .alarm-glow, .alarm3d { display:none; pointer-events:none; }
+    :host([data-alarm]) .alarm-glow { display:inline; }
+    :host([data-alarm="green"]) .alarm-glow { filter:url(#deye-alarm-green); }
+    :host([data-alarm="yellow"]) .alarm-glow { filter:url(#deye-alarm-yellow); }
+    :host([data-alarm="red"]) .alarm-glow { filter:url(#deye-alarm-red); }
+    :host([data-alarm="red"]:not([data-motion="off"])) :is(.alarm-glow, .a3-halo) { animation:alarm-pulse 1.3s ease-in-out infinite; }
+    @keyframes alarm-pulse { 0%, 100% { opacity:1; } 50% { opacity:.35; } }
+    :host([data-look="3d"][data-alarm]) .alarm-glow { display:none; }
+    :host([data-look="3d"][data-alarm]) .alarm3d { display:inline; }
+    .alarm3d { color:#2dff7a; }
+    :host([data-alarm="yellow"]) .alarm3d { color:#ffd21f; }
+    :host([data-alarm="red"]) .alarm3d { color:#ff2d2d; }
+    .a3-halo { fill:currentColor; opacity:.7; filter:url(#deye-alarm-blur); }
+    .scene3d .a3-halo { opacity:.6; }
+    .a3-siren-glow { fill:currentColor; opacity:.5; filter:url(#deye-alarm-blur); }
+    .a3-siren-core { fill:currentColor; stroke:#ffffffb0; stroke-width:.35; }
+    .a3-siren-base { fill:#2b2f33; stroke:#0008; stroke-width:.3; }
+    .a3-siren-shine { fill:none; stroke:#ffffffc0; stroke-width:.5; stroke-linecap:round; }
+    :host([data-alarm="red"]:not([data-motion="off"])) .a3-siren { animation:bc-blink .8s steps(1) infinite; }
+    @media (prefers-reduced-motion: reduce) { .alarm-glow, .a3-halo, .a3-siren { animation:none !important; } }
     /* 0.8.45 · Button panel under the screen (Workshop option). */
     .bp { position:relative; }
     .bp[hidden], .bp-row[hidden], .bp-dialog[hidden] { display:none; }
@@ -2936,8 +2987,16 @@
     .bp-cell[data-on] .bp-value { color:var(--bp-on, #2fbf6a); }
     .bp-cell[data-kind="press"] .bp-value { font-size:12px; }
     .bp-cell[data-missing] { opacity:.55; }
-    .bp[data-dir="up"] .bp-row { position:absolute; left:0; right:0; bottom:4px; z-index:4; margin:0; padding:5px;
-      border-radius:8px; background:var(--bp-sheet, #0d1114e6); box-shadow:0 -4px 16px #0006; }
+    /* 0.8.47 · Over the card: flush with the screen's bottom edge and its rounded corners, no gap. */
+    .bp[data-dir="up"] .bp-row { position:absolute; left:0; right:0; bottom:0; z-index:4; margin:0; padding:6px 6px 7px;
+      border-radius:10px 10px var(--bp-screen-r, 5px) var(--bp-screen-r, 5px); background:var(--bp-sheet, #0d1114e6); box-shadow:0 -4px 16px #0006; }
+    :host([data-theme="technika"]) { --bp-screen-r:6px; }
+    :host([data-theme="technika"][data-frame="off"]) { --bp-screen-r:var(--ha-card-border-radius, 12px); }
+    /* Light look: light sheet and light cells (3D scene keeps the dark glass). */
+    :host(:not([data-appearance="dark"])) { --bp-sheet:#eef2f3f2; --bp-face:#ffffff; --bp-ink:#1d2a30; --bp-edge:#c3ccd0; }
+    :host(:not([data-appearance="dark"])) .bp[data-dir="up"] .bp-row { box-shadow:0 -3px 12px #0002; }
+    :host([data-theme="technika"]:not([data-appearance="dark"])) { --bp-sheet:#e6eadff2; --bp-face:#f7f9f2; --bp-ink:#27311c; --bp-edge:#b8c4a4; --bp-on:#3f8f2a; }
+
     .bp[data-dir="up"] .bp-dialog { bottom:calc(100% + 74px); }
     .bp-empty { grid-column:1 / -1; margin:0; padding:10px; text-align:center; font-size:12px; border:1px dashed var(--bp-edge, #c9d2d6); border-radius:6px; color:var(--bp-ink, #1d2a30); }
     .bp-dialog { position:absolute; left:6px; right:6px; bottom:calc(100% + 6px); z-index:5; padding:10px; border-radius:10px;
@@ -2953,9 +3012,10 @@
     .bp-options { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin-bottom:8px; }
     .bp-options button[aria-pressed="true"] { border-color:#f2b632; color:#ffe9b0; }
     :host([data-appearance="dark"]) { --bp-face:#1f2427; --bp-ink:#e8eef0; --bp-edge:#384247; }
-    :host([data-theme="technika"]) { --bp-face:#2a3125; --bp-ink:#e3ecd2; --bp-edge:#55623f; --bp-on:#8fe07a; }
-    :host([data-theme="technika"][data-palette="graphite"]) { --bp-face:#262c30; --bp-ink:#e4e9ec; --bp-edge:#4a555c; }
-    :host([data-look="3d"]) { --bp-face:#0f1a16e6; --bp-ink:#eafff0; --bp-edge:#3c8f5a; --bp-on:#7dff9c; }
+    :host([data-theme="technika"][data-appearance="dark"]) { --bp-face:#2a3125; --bp-ink:#e3ecd2; --bp-edge:#55623f; --bp-on:#8fe07a; }
+    :host([data-theme="technika"][data-palette="graphite"][data-appearance="dark"]) { --bp-face:#262c30; --bp-ink:#e4e9ec; --bp-edge:#4a555c; }
+    :host([data-theme="technika"][data-palette="graphite"]:not([data-appearance="dark"])) { --bp-sheet:#e9edeff2; --bp-face:#f7f9fa; --bp-ink:#1f272b; --bp-edge:#b9c3c8; --bp-on:#2f8f5a; }
+    :host([data-look="3d"][data-theme="technika"]) { --bp-sheet:#0d1114d9; --bp-face:#0f1a16e6; --bp-ink:#eafff0; --bp-edge:#3c8f5a; --bp-on:#7dff9c; }
     .bat-time text { font-size:9px; font-weight:700; fill:currentColor; }
     .bat-clock { fill:none; stroke:currentColor; stroke-width:1.1; stroke-linecap:round; transform:translateY(0); }
     .bat-time[data-dir="charge"] { color:#229d56; }
@@ -3042,7 +3102,23 @@
     .ws-option i::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .2s; }
     .ws-option[aria-checked="true"] i { background:var(--ap-active); }
     .ws-option[aria-checked="true"] i::after { transform:translateX(16px); }
-    .ap-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding-top:8px; border-top:1px solid var(--ap-edge); }
+    /* 0.8.47 · «T» menu: three tabs on top, one compact row at the bottom. */
+    .ap-tabs { display:grid; grid-template-columns:1fr 1fr 1.35fr; gap:4px; padding:3px; margin-bottom:10px; border-radius:11px; background:var(--ap-field); }
+    .ap-tabs button { display:flex; align-items:center; justify-content:center; gap:5px; min-height:34px; padding:0 6px; border:0; border-radius:8px; cursor:pointer;
+      background:transparent; color:var(--ap-muted); font:inherit; font-size:13px; font-weight:650; white-space:nowrap; }
+    .ap-tabs button[aria-selected="true"] { background:var(--ap-bg); color:var(--ap-ink); box-shadow:0 0 0 1.5px var(--ap-active), 0 1px 4px #0003; }
+    .ap-tabs .ap-workshop-t { width:18px; height:18px; font-size:10px; }
+    .ap-body { min-height:96px; }
+    .ap-ws .ws-intro { margin-top:0; }
+    .ap-footer { display:flex; align-items:center; gap:6px; margin-top:12px; padding-top:8px; border-top:1px solid var(--ap-edge); }
+    .ap-footer .ap-flags { margin-right:auto; }
+    .ap-link { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:9px; }
+    .ap-link svg { width:24px; height:24px; display:block; }
+    .ap-link:hover, .ap-link:focus-visible { background:var(--ap-field); }
+    .ap-footer .ap-about { display:grid; justify-items:end; gap:0; min-height:34px; padding:2px 6px; text-decoration:none; line-height:1.1; }
+    .ap-about b { font-size:11px; letter-spacing:.5px; }
+    .ap-about span { font-size:11px; color:var(--ap-muted); }
+    .ap-footer .ap-reset { width:30px; padding:0; font-size:17px; text-decoration:none; color:var(--ap-muted); }
     .ap-footer p { margin:0; font-size:12px; color:var(--ap-muted); }
     .ap-footer button {
       min-height:36px; padding:6px 8px; border:0; background:transparent; color:var(--ap-ink); font:inherit; font-size:13px;
@@ -3882,6 +3958,33 @@ ${gridStyles}
     .pn-cell[aria-pressed="true"]{outline:2px solid #f2b632;outline-offset:1px}
     .pn-add{border:2px dashed #f2b632;background:#f2b63214;color:#f2b632}
     .pn-add b{font-size:24px}
+    /* 0.8.47 · Air raid alert editor */
+    .al-box{display:grid;gap:8px;margin:10px 3px 4px}
+    .al-open{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 14px;border-radius:12px;cursor:pointer;font:inherit;color:#ffe9e6;
+      background:linear-gradient(180deg,#2a0d0f,#170607);border:1.5px solid #ff3b3b;box-shadow:0 0 6px #ff2d2d,0 0 18px #ff2d2d66,inset 0 0 10px #ff2d2d40;text-shadow:0 0 6px #ff4d4d}
+    .al-open b{flex:1;text-align:left;font-size:1.02em;letter-spacing:.02em}
+    .al-open em{font-style:normal;font-size:.82em;color:#ffb3ab}
+    .al-open[aria-expanded="true"]{box-shadow:0 0 8px #ff2d2d,0 0 26px #ff2d2d88,inset 0 0 14px #ff2d2d55}
+    .al-siren{width:12px;height:12px;border-radius:50%;background:#ff2d2d;box-shadow:0 0 6px #ff2d2d,0 0 14px #ff2d2d}
+    .al-panel{display:grid;gap:8px;padding:8px;border-radius:12px;background:#0b0708;border:1px solid #ff3b3b55}
+    .al-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+    .al-tile{--al:#9ad7ff;display:grid;align-content:start;gap:4px;min-height:96px;padding:9px 8px;border-radius:10px;cursor:pointer;text-align:left;font:inherit;color:#eef3f5;
+      background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--al) 16%,transparent),#0e1214 70%);border:1.5px solid color-mix(in srgb,var(--al) 45%,#222)}
+    .al-tile[data-tone="air"]{--al:#ff8a3d}.al-tile[data-tone="yellow"]{--al:#ffd21f}.al-tile[data-tone="red"]{--al:#ff2d2d}
+    .al-tile i{width:22px;height:5px;border-radius:3px;background:var(--al);box-shadow:0 0 8px var(--al)}
+    .al-tile b{font-size:.9em;line-height:1.15}
+    .al-tile span{font-size:.78em;color:#c9d3d8;overflow-wrap:anywhere;line-height:1.2}
+    .al-tile small{font-size:.72em;color:#8fa1aa}
+    .al-tile[data-bound="false"]{border-style:dashed}
+    .al-tile[data-on="true"]{box-shadow:0 0 10px var(--al)}
+    .al-tile[data-on="true"] small{color:var(--al)}
+    .al-tile[aria-pressed="true"]{border-color:var(--al);box-shadow:0 0 0 2px color-mix(in srgb,var(--al) 40%,transparent),0 0 12px var(--al)}
+    .al-sheet{display:grid;gap:7px;padding:8px;border:1px solid #ff3b3b88;border-radius:8px;background:#0b1013}
+    .al-sheet input[type="search"]{height:34px;padding:0 9px;border-radius:5px;border:1px solid var(--details-metric-edge);background:#00000055;color:var(--details-ink,#eef);font:inherit}
+    .al-sheet .v-pick{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;text-align:left}
+    .al-sheet .v-pick em{font-style:normal;font-size:.82em;color:#8fa1aa;flex:none}
+    .al-sheet .v-pick em[data-on="true"]{color:#ff6b5e}
+    .al-note{margin:0;font-size:.82em;color:#b8a8a6}
     .pn-sheet{display:grid;gap:7px;padding:8px;border:1px solid #f2b632;border-radius:8px;background:#0b1013}
     .pn-sheet-head{display:flex;align-items:center;gap:8px}
     .pn-sheet-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -4048,6 +4151,13 @@ ${gridStyles}
           if (counter) counter.textContent = `${value.length} / 16`;
           return;
         }
+        const alarmSearch = event.target.closest?.("[data-al-search]");
+        if (alarmSearch) {
+          this.alarmSearch = alarmSearch.value;
+          const list = this.layout.querySelector("[data-al-list]");
+          if (list) list.innerHTML = this.alarmPickList();
+          return;
+        }
         const panelSearch = event.target.closest?.("[data-pn-search]");
         if (panelSearch) {
           this.panelSearch = panelSearch.value;
@@ -4174,6 +4284,88 @@ ${gridStyles}
           </section>
         </div>
       </div>`;
+    }
+
+    // 0.8.47 · «Air raid alert»: one red-neon button that opens three tiles side by side, each with its own entity.
+    alarmPickList() {
+      const t = this.t.bind(this);
+      const states = this.hassData?.states ?? {};
+      const query = String(this.alarmSearch ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hint = /alert|alarm|air|тривог|raid/i;
+      const list = Object.values(states).filter(entity => /^(binary_sensor|input_boolean|switch)\./.test(entity.entity_id))
+        .filter(entity => {
+          const text = `${entity.attributes?.friendly_name ?? ""} ${entity.entity_id}`.toLowerCase();
+          return query.every(word => text.includes(word));
+        })
+        .sort((a, b) => (hint.test(`${b.attributes?.friendly_name ?? ""} ${b.entity_id}`) - hint.test(`${a.attributes?.friendly_name ?? ""} ${a.entity_id}`))
+          || String(a.attributes?.friendly_name ?? a.entity_id).localeCompare(String(b.attributes?.friendly_name ?? b.entity_id)))
+        .slice(0, 8);
+      if (!list.length) return `<p class="v-empty">${escapeHtml(t("Nothing found. Try another word.", "Нічого не знайдено. Спробуйте інше слово."))}</p>`;
+      return list.map(entity => `<button type="button" class="v-pick al-pick" data-al-pick="${escapeHtml(entity.entity_id)}">
+        <span><b>${escapeHtml(entity.attributes?.friendly_name ?? entity.entity_id)}</b><small>${escapeHtml(entity.entity_id)}</small></span>
+        <em data-on="${entity.state === "on"}">${escapeHtml(entity.state === "on" ? t("active", "активна") : entity.state === "off" ? t("calm", "спокійно") : String(entity.state).slice(0, 12))}</em></button>`).join("");
+    }
+
+    renderAlarmEditor(slot) {
+      const t = this.t.bind(this), english = preferEnglish(this.config);
+      const states = this.hassData?.states ?? {};
+      let box = slot.querySelector(".al-box");
+      if (!box) { box = document.createElement("div"); box.className = "al-box"; slot.querySelector(".ms-wrap")?.after(box); }
+      const level = alarmLevel(this.config, states);
+      const key = [this.alarmOpen, this.alarmPick, english, level, ...alarmFields.map(({ key }) => `${this.config[key] ?? ""}=${states[this.config[key]]?.state ?? ""}`)].join("|");
+      if (box.dataset.key === key) return;
+      box.dataset.key = key;
+      const bound = alarmFields.filter(({ key }) => this.config[key]).length;
+      const tile = ({ key, label, note, tone }) => {
+        const id = this.config[key], entity = id ? states[id] : null;
+        const on = entity?.state === "on";
+        return `<button type="button" class="al-tile" data-tone="${tone}" data-al="pick:${key}" aria-pressed="${this.alarmPick === key}" data-bound="${Boolean(id)}" data-on="${on}">
+          <i aria-hidden="true"></i><b>${escapeHtml(english ? label.en : label.uk)}</b>
+          <span>${escapeHtml(id ? entity?.attributes?.friendly_name ?? id : t("not linked", "не прив’язано"))}</span>
+          <small>${escapeHtml(id ? (entity ? (on ? t("active", "активна") : t("calm", "спокійно")) : t("not found", "не знайдено")) : (english ? note.en : note.uk))}</small></button>`;
+      };
+      const pick = alarmFields.find(({ key }) => key === this.alarmPick);
+      const glow = { green:t("green", "зелений"), yellow:t("yellow", "жовтий"), red:t("red", "червоний") }[level];
+      box.innerHTML = `<button type="button" class="al-open" data-al="open" aria-expanded="${Boolean(this.alarmOpen)}">
+          <span class="al-siren" aria-hidden="true"></span><b>${escapeHtml(t("Air raid alert", "Повітряна тривога"))}</b>
+          <em>${bound ? `${bound} / 3` : escapeHtml(t("off", "вимк."))}</em></button>
+        ${this.alarmOpen ? `<div class="al-panel">
+          <div class="al-tiles">${alarmFields.map(tile).join("")}</div>
+          ${pick ? `<section class="al-sheet">
+            <div class="pn-sheet-head"><b>${escapeHtml(english ? pick.label.en : pick.label.uk)}</b>
+              ${this.config[pick.key] ? `<button type="button" class="g-btn pn-del" data-al="clear">${escapeHtml(t("Unlink", "Відв’язати"))}</button>` : ""}
+              <button type="button" class="g-btn" data-al="close" aria-label="${escapeHtml(t("Close", "Закрити"))}">×</button></div>
+            <input type="search" data-al-search value="${escapeHtml(this.alarmSearch ?? "")}" placeholder="${escapeHtml(t("Search: name or entity", "Пошук: назва або сутність"))}" aria-label="${escapeHtml(t("Search entity", "Пошук сутності"))}">
+            <div class="v-list al-list" data-al-list>${this.alarmPickList()}</div></section>` : ""}
+          <p class="al-note">${escapeHtml(level
+            ? t(`Now: ${glow}. Red wins over yellow, yellow over green; green when everything linked is calm.`, `Зараз: ${glow}. Червоний важливіший за жовтий, жовтий — за зелений; зелений, коли все прив’язане спокійне.`)
+            : t("Link at least one entity. «Alert» alone (without levels) lights red.", "Прив’яжіть хоча б одну сутність. Сама «Тривога» (без рівнів) світить червоним."))}
+            ${escapeHtml(t("Turn on: «T» on the card → «Workshop».", "Увімкнення: «Т» на картці → «Майстерня»."))}</p>
+        </div>` : ""}`;
+      if (pick) box.querySelector("[data-al-search]")?.focus({ preventScroll:true });
+    }
+
+    alarmAction(args) {
+      if (args.alPick === undefined && args.al === undefined) return false;
+      const slot = this.layout.querySelector(".visual-slot");
+      const rerender = () => { const box = slot?.querySelector(".al-box"); if (box) delete box.dataset.key; if (slot) this.renderAlarmEditor(slot); };
+      if (args.alPick !== undefined) {
+        const key = this.alarmPick;
+        this.alarmPick = ""; this.alarmSearch = "";
+        if (key) this.commit({ ...this.config, [key]:args.alPick });
+        rerender();
+        return true;
+      }
+      const [act, raw] = String(args.al).split(":");
+      if (act === "open") { this.alarmOpen = !this.alarmOpen; this.alarmPick = ""; }
+      else if (act === "pick") { this.alarmPick = this.alarmPick === raw ? "" : raw; this.alarmSearch = ""; }
+      else if (act === "close") this.alarmPick = "";
+      else if (act === "clear" && this.alarmPick) {
+        const next = { ...this.config }; delete next[this.alarmPick];
+        this.alarmPick = ""; this.commit(next);
+      }
+      rerender();
+      return true;
     }
 
     panelPickList() {
@@ -4470,6 +4662,7 @@ ${gridStyles}
       if (args.match !== undefined) { this.matchIntro(); return; }
       if (this.generalAction(args)) return;
       if (this.panelAction(args)) return;
+      if (this.alarmAction(args)) return;
       if (this.screenAction(args)) return;
       if (this.visualAction(args)) return;
       if (args.view) {
@@ -4541,6 +4734,7 @@ ${gridStyles}
         this.previewCard.setConfig({ ...this.config });
         if (this.hassData) this.previewCard.hass = this.hassData;
       } catch { /* the preview must never break the editor */ }
+      this.renderAlarmEditor(slot);
       const settle = () => this.placeRings();
       requestAnimationFrame(() => requestAnimationFrame(settle));
       // On first mount the surrounding HA dialog may still be mid open-animation (a CSS transform,
@@ -5652,6 +5846,16 @@ ${gridStyles}
             <filter id="deye-3d-glow" filterUnits="userSpaceOnUse" x="-70" y="-70" width="140" height="140"><feGaussianBlur stdDeviation="1.5"/></filter>
             <filter id="deye-3d-ring-glow" filterUnits="userSpaceOnUse" x="150" y="90" width="104" height="104"><feGaussianBlur stdDeviation="1.6"/></filter>
             <filter id="deye-3d-soft" filterUnits="userSpaceOnUse" x="-400" y="-400" width="1200" height="1100"><feGaussianBlur stdDeviation="1.1"/></filter>
+            ${["green", "yellow", "red"].map(tone => `<filter id="deye-alarm-${tone}" x="-60%" y="-60%" width="220%" height="220%">
+              <feMorphology in="SourceAlpha" operator="dilate" radius="1.3" result="wide"/>
+              <feComposite in="wide" in2="SourceAlpha" operator="out" result="edge"/>
+              <feFlood flood-color="${{ green:"#2dff7a", yellow:"#ffd21f", red:"#ff2d2d" }[tone]}"/>
+              <feComposite in2="wide" operator="in" result="tint"/>
+              <feGaussianBlur in="tint" stdDeviation="2.2" result="glow"/>
+              <feFlood flood-color="${{ green:"#9dffbe", yellow:"#fff09a", red:"#ff9a8f" }[tone]}"/>
+              <feComposite in2="edge" operator="in" result="line"/>
+              <feMerge><feMergeNode in="glow"/><feMergeNode in="glow"/><feMergeNode in="line"/></feMerge></filter>`).join("")}
+            <filter id="deye-alarm-blur" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
             <radialGradient id="deye-3d-under"><stop offset="0" stop-color="#000" stop-opacity=".48"/><stop offset=".55" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
           </defs>
           <g class="look3d-only scene3d" aria-hidden="true">
@@ -5659,6 +5863,7 @@ ${gridStyles}
             ${poleWires("pole_scene_", sceneGridWires, scenePoint, .7)}
             <g class="scene3d-anim">${smoke3d(...scenePoint(1328, 668).map(n => n.toFixed(1)), false)}</g>
             ${beacon3d(scenePoint(1257, 390), .95)}
+            ${alarm3d(scenePoint(1272, 830), 46, 13, scenePoint(1283, 680), 3)}
           </g>
           <g transform="translate(25 24)" class="appearance-trigger" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="appearance-dialog" ${textAttributes(pair("Card appearance", "Оформлення картки"), "label")} aria-label="Оформлення картки" data-open-appearance>
             <title ${textAttributes(pair("Card appearance", "Оформлення картки"))}>Оформлення картки</title>
@@ -5731,9 +5936,17 @@ ${gridStyles}
       });
       this.appearanceDialog.addEventListener("click", event => {
         const button = event.target.closest("button");
+        if (button?.dataset.apTab) {
+          this.apTab = button.dataset.apTab;
+          this.workshopView = this.apTab === "workshop" ? "list" : null;
+          this.renderAppearance();
+          this.appearanceDialog.querySelector(`[data-ap-tab="${this.apTab}"]`)?.focus({ preventScroll:true });
+          return;
+        }
+        if (button?.dataset.apAbout !== undefined) { this.closeAppearance(false); this.openAbout("about-dialog", this.appearanceTrigger); return; }
         if (button?.dataset.workshopOpen !== undefined) { this.workshopView = "list"; this.renderAppearance(); this.appearanceDialog.querySelector("[data-workshop-back]")?.focus({ preventScroll:true }); return; }
         if (button?.dataset.workshopBack !== undefined) {
-          this.workshopView = this.workshopView === "list" ? null : "list";
+          this.workshopView = "list";
           this.renderAppearance();
           this.appearanceDialog.querySelector(this.workshopView ? "[data-workshop-back]" : "[data-workshop-open]")?.focus({ preventScroll:true });
           return;
@@ -5904,11 +6117,8 @@ ${gridStyles}
       });
       onActivate(this.gear, () => this.openSettings());
       const aboutButton = select("[data-open-about]");
-      // 0.8.46 · With the button panel on (Workshop), the «ON» circle opens / closes the panel; otherwise it opens «About».
-      if (aboutButton) onActivate(aboutButton, () => {
-        if (this.panelOn()) this.togglePanel();
-        else this.openAbout("about-dialog", aboutButton);
-      });
+      // 0.8.47 · The «ON» circle only opens / closes the button panel (Workshop). «About» lives at the bottom of the «T» menu.
+      if (aboutButton) onActivate(aboutButton, () => { if (this.panelOn()) this.togglePanel(); });
       this.clockSlot = select("[data-clock-slot]");
       this.aboutSlot = select("[data-about-slot]");
       let firstTap = -Infinity;
@@ -6258,9 +6468,10 @@ ${gridStyles}
       const enabled = storedWorkshop();
       const sponsor = workshop.find(entry => entry.id === this.workshopView);
       const head = (title) => `<div class="ws-head"><button type="button" class="ws-back" data-workshop-back aria-label="${t("Back", "Назад")}">‹</button><h3>${escapeHtml(title)}</h3></div>`;
+      const listHead = "";
       if (sponsor) return `${head(sponsor.name)}<div class="ws-list">${sponsor.options.map(option => `<button type="button" class="ws-option" data-workshop-option="${escapeHtml(option.id)}" role="switch" aria-checked="${enabled[option.id] === true}">
           <span><b>${text(option.label)}</b>${option.note ? `<small>${text(option.note)}</small>` : ""}</span><i aria-hidden="true"></i></button>`).join("")}</div>`;
-      return `${head(t("Workshop", "Майстерня"))}<p class="ws-intro">${t("Personal options made at the request of sponsors and subscribers. Everything here is off by default.", "Персональні опції на побажання спонсорів і підписників. Усе тут вимкнено за замовчуванням.")}</p>
+      return `${listHead}<p class="ws-intro">${t("Personal options made at the request of sponsors and subscribers. Everything here is off by default.", "Персональні опції на побажання спонсорів і підписників. Усе тут вимкнено за замовчуванням.")}</p>
         <div class="ws-list">${workshop.length ? workshop.map(entry => {
           const count = entry.options.filter(option => enabled[option.id] === true).length;
           return `<button type="button" class="ws-sponsor" data-workshop-sponsor="${escapeHtml(entry.id)}"><b>${escapeHtml(entry.name)}</b><small>${count ? t(`${count} on`, `увімк.: ${count}`) : t(`${entry.options.length} options`, `опцій: ${entry.options.length}`)}</small><span aria-hidden="true">›</span></button>`;
@@ -6271,11 +6482,14 @@ ${gridStyles}
       const enabled = storedWorkshop();
       const ids = [...workshopOptionIds].filter(id => enabled[id] === true);
       if (ids.length) this.dataset.workshop = ids.join(" "); else delete this.dataset.workshop;
+      const alarm = ids.includes("air-raid") && this.config ? alarmLevel(this.config, this.hassData?.states ?? {}) : "";
+      if (alarm) this.dataset.alarm = alarm; else delete this.dataset.alarm;
     }
 
     openAppearance() {
       if (!this.isConnected || !this.config || !this.appearanceDialog.hidden) return;
-      this.workshopView = null;
+      this.apTab = this.apTab === "motion" || this.apTab === "workshop" ? this.apTab : "themes";
+      this.workshopView = this.apTab === "workshop" ? "list" : null;
       this.renderAppearance();
       const card = this.haCard.getBoundingClientRect();
       const trigger = this.appearanceTrigger.getBoundingClientRect();
@@ -6318,17 +6532,21 @@ ${gridStyles}
       const britain = '<svg viewBox="0 0 60 30" aria-hidden="true"><path d="M0 0h60v30H0z" fill="#012169"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30M60 0L0 30" stroke="#c8102e" stroke-width="2.4"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#c8102e" stroke-width="6"/></svg>';
       // Common options first; options that only the ТЕХНіКА theme has always go below them.
       const latest = this.updateAvailable() ? this.latestRelease : null;
-      if (this.workshopView) { this.appearanceDialog.innerHTML = this.workshopMarkup(); return; }
-      this.appearanceDialog.innerHTML = `<h2 id="appearance-title" class="sr-only">${t("Card appearance", "Оформлення картки")}</h2>
-        ${latest ? `<div class="ap-update" role="status"><div><b>${t(`Version ${escapeHtml(latest.version)} is out`, `Вийшла версія ${escapeHtml(latest.version)}`)}</b>
-          <p>${t(`You have ${currentVersion}. Update in HACS → Deye · LCD ТЕХНіКА.`, `У вас ${currentVersion}. Оновіть у HACS → Deye · LCD ТЕХНіКА.`)}</p>
-          ${latest.url ? `<a href="${escapeHtml(latest.url)}" target="_blank" rel="noopener noreferrer">${t("What’s new ↗", "Що нового ↗")}</a>` : ""}</div>
-          <button type="button" data-update-dismiss aria-label="${t("Hide until the next version", "Сховати до наступної версії")}" title="${t("Hide until the next version", "Сховати до наступної версії")}">×</button></div>` : ""}
-        <div class="ap-grid">
+      const tab = ["themes", "motion", "workshop"].includes(this.apTab) ? this.apTab : "themes";
+      const tabButton = (id, text) => `<button type="button" role="tab" data-ap-tab="${id}" aria-selected="${tab === id}">${text}</button>`;
+      const show3d = config.lcd_theme === "3d" && !this.missing3dFiles;
+      let body;
+      if (tab === "workshop") body = `<div class="ap-ws">${this.workshopMarkup()}</div>`;
+      else if (tab === "motion") {
+        const rows = (show3d ? row("motion", t("Animation", "Анімація"), button("lcd_motion", "on", t("On", "Увімк.")) + button("lcd_motion", "off", t("Off", "Вимк."))) : "")
+          + (technika ? row("particles", t("Flow", "Потоки"),
+            button("lcd_particles", "dot", t("Dot", "Крапка")) + button("lcd_particles", "glow", t("Glow", "Світло")) + button("lcd_particles", "packet", t("Packet", "Пакет"))) : "");
+        body = rows ? `<div class="ap-grid">${rows}</div>`
+          : `<p class="ap-note">${t("КЛАСіК keeps the original Deye flow lines. Motion settings are in ТЕХНіКА and 3D.", "КЛАСіК зберігає оригінальні лінії потоків Deye. Налаштування руху — у ТЕХНіКА та 3D.")}</p>`;
+      } else body = `<div class="ap-grid">
           ${row("theme", t("Theme", "Тема"), button("lcd_theme", "classic", "КЛАСіК") + button("lcd_theme", "technika", "ТЕХНіКА") + button("lcd_theme", "3d", "3D"))}
-          ${config.lcd_theme === "3d" && this.missing3dFiles ? `<p class="ap-note" role="status">${t("3D pictures were not found next to the card, so the usual gauges are shown. Update the card in the Marketplace (HACS) and reload the page.", "Картинки 3D не знайдено поруч із карткою, тому показано звичайні шкали. Оновіть картку в Магазині (HACS) і перезавантажте сторінку.")}</p>` : ""}
-          ${config.lcd_theme === "3d" && !this.missing3dFiles ? row("scene3d", t("3D view", "Режим 3D"), button("lcd_scene3d", "scene", t("Scene", "Сцена")) + button("lcd_scene3d", "separate", t("Separate", "Окремо"))) : ""}
-          ${config.lcd_theme === "3d" && !this.missing3dFiles ? row("motion", t("Animation", "Анімація"), button("lcd_motion", "on", t("On", "Увімк.")) + button("lcd_motion", "off", t("Off", "Вимк."))) : ""}
+          ${config.lcd_theme === "3d" && this.missing3dFiles ? `<p class="ap-note" role="status">${t("3D pictures were not found next to the card, so the usual gauges are shown. Update the card in the Marketplace (HACS) and reload the page.", "Картинки 3D не знайдено поруч із карткою, тому показано звичайні шкали. Оновіть картку в Маркетплейсі (HACS) і перезавантажте сторінку.")}</p>` : ""}
+          ${show3d ? row("scene3d", t("3D view", "Режим 3D"), button("lcd_scene3d", "scene", t("Scene", "Сцена")) + button("lcd_scene3d", "separate", t("Separate", "Окремо"))) : ""}
           <span class="ap-label" id="ap-mode">${t("Look", "Вигляд")}</span>
           <div class="ap-seg ap-look" role="group" aria-labelledby="ap-mode">
             ${button("lcd_appearance", "auto", `<span class="ap-auto">${icon.auto}<span>${t("Auto", "Авто")}</span></span>${dots}`, ` aria-label="${t("Auto", "Авто")} · ${sourceName}" title="${sourceName}"`)}
@@ -6341,18 +6559,27 @@ ${gridStyles}
               ${button("lcd_palette", "olive", "", ` aria-label="${t("Olive", "Олива")}"`)}${button("lcd_palette", "graphite", "", ` aria-label="${t("Graphite", "Графіт")}"`)}
               <span>${palette}</span>
             </div>
-            ${row("particles", t("Flow", "Потоки"),
-              button("lcd_particles", "dot", t("Dot", "Крапка")) + button("lcd_particles", "glow", t("Glow", "Світло")) + button("lcd_particles", "packet", t("Packet", "Пакет")))}
             ${row("frame", t("Frame", "Рамка"),
               `<button type="button" data-frame-toggle="on" aria-pressed="${storedFrame() === "on"}">${t("On", "Увімк.")}</button>` +
               `<button type="button" data-frame-toggle="off" aria-pressed="${storedFrame() === "off"}">${t("Off", "Вимк.")}</button>`)}` : ""}
+        </div>`;
+      const youtube = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="4" fill="#ff0033"/><path d="M10 8.8v6.4l5.6-3.2z" fill="#fff"/></svg>';
+      const jar = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="#111"/><path d="M8 6.5h8M8.6 6.5v2.2c-1.5.9-2.3 2.4-2.3 4.3v3.2c0 1.2 1 2.3 2.3 2.3h6.8c1.3 0 2.3-1.1 2.3-2.3V13c0-1.9-.8-3.4-2.3-4.3V6.5" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 11.3c.9-1.2 2.9-.6 2.6 1-.2 1.2-1.6 2.1-2.6 2.8-1-.7-2.4-1.6-2.6-2.8-.3-1.6 1.7-2.2 2.6-1z" fill="#ff3b5c"/></svg>';
+      this.appearanceDialog.innerHTML = `<h2 id="appearance-title" class="sr-only">${t("Card appearance", "Оформлення картки")}</h2>
+        ${latest ? `<div class="ap-update" role="status"><div><b>${t(`Version ${escapeHtml(latest.version)} is out`, `Вийшла версія ${escapeHtml(latest.version)}`)}</b>
+          <p>${t(`You have ${currentVersion}. Update in HACS → Deye · LCD ТЕХНіКА.`, `У вас ${currentVersion}. Оновіть у HACS → Deye · LCD ТЕХНіКА.`)}</p>
+          ${latest.url ? `<a href="${escapeHtml(latest.url)}" target="_blank" rel="noopener noreferrer">${t("What’s new ↗", "Що нового ↗")}</a>` : ""}</div>
+          <button type="button" data-update-dismiss aria-label="${t("Hide until the next version", "Сховати до наступної версії")}" title="${t("Hide until the next version", "Сховати до наступної версії")}">×</button></div>` : ""}
+        <div class="ap-tabs" role="tablist" aria-label="${t("Sections", "Розділи")}">
+          ${tabButton("themes", t("Themes", "Теми"))}${tabButton("motion", t("Motion", "Рух"))}${tabButton("workshop", `<span class="ap-workshop-t" aria-hidden="true">T</span>${t("Workshop", "Майстерня")}`)}
         </div>
-        <button type="button" class="ap-workshop" data-workshop-open aria-haspopup="true">
-          <span class="ap-workshop-t" aria-hidden="true">T</span><span>${t("Workshop", "Майстерня")}</span></button>
+        <div class="ap-body" role="tabpanel">${body}</div>
         <div class="ap-footer">
           <div class="ap-flags" role="group" aria-label="${t("Language", "Мова")}">${flag("uk", "Українська", ukraine)}${flag("en", "English", britain)}</div>
-          <span class="ap-version">v${currentVersion}</span>
-          <button type="button" data-visual-reset>${t("Reset", "Скинути")}</button>
+          <a class="ap-link" href="https://www.youtube.com/@TEXHiKA2024" target="_blank" rel="noopener noreferrer" aria-label="YouTube · ТЕХНіКА" title="YouTube · ТЕХНіКА">${youtube}</a>
+          <a class="ap-link" href="${supportUrl}" target="_blank" rel="noopener noreferrer" aria-label="${t("Support the channel (monobank jar)", "Підтримати канал (банка monobank)")}" title="${t("Support the channel", "Підтримати канал")}">${jar}</a>
+          <button type="button" class="ap-about" data-ap-about><b>ТЕХНіКА</b><span>v${currentVersion.replace(/^Alpha\s*/i, "α ")}</span></button>
+          <button type="button" class="ap-reset" data-visual-reset aria-label="${t("Reset appearance", "Скинути оформлення")}" title="${t("Reset appearance", "Скинути оформлення")}">↺</button>
         </div>`;
     }
 
@@ -7829,6 +8056,9 @@ ${gridStyles}
       this.updateCharge(states);
       this.updateBatteryTime(states, battery);
       this.updatePanel();
+      // 0.8.47 · Air raid alert (Workshop option).
+      const alarm = (this.dataset.workshop || "").split(" ").includes("air-raid") ? alarmLevel(this.config, states) : "";
+      if (alarm) this.dataset.alarm = alarm; else delete this.dataset.alarm;
       this.toggleAttribute("data-grid-off", gridDisconnected);
       this.gridOff3d = gridDisconnected;
       this.update3d();
