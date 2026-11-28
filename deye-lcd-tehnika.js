@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.47";
+  const version = "Alpha 0.8.48";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -3011,6 +3011,12 @@
     .bp-range { display:block; margin-bottom:8px; text-align:center; font-size:11px; opacity:.7; }
     .bp-options { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin-bottom:8px; }
     .bp-options button[aria-pressed="true"] { border-color:#f2b632; color:#ffe9b0; }
+    /* 0.8.48 · Light look: the value window is light too (3D keeps the dark glass). */
+    :host(:not([data-appearance="dark"]):not([data-look="3d"])) .bp-dialog { background:#f7f9f9; color:#1d2a30; box-shadow:0 6px 20px #0003; border-color:#e0a21e; }
+    :host(:not([data-appearance="dark"]):not([data-look="3d"])) :is(.bp-actions, .bp-num, .bp-options) button { background:#fff; border-color:#c3ccd0; }
+    :host(:not([data-appearance="dark"]):not([data-look="3d"])) .bp-actions .bp-ok { background:#2e9e4f; border-color:#2e9e4f; color:#fff; }
+    :host(:not([data-appearance="dark"]):not([data-look="3d"])) .bp-num input { background:#fff; border-color:#c3ccd0; }
+    :host(:not([data-appearance="dark"]):not([data-look="3d"])) .bp-options button[aria-pressed="true"] { border-color:#e0a21e; color:#7a5200; background:#fff6dc; }
     :host([data-appearance="dark"]) { --bp-face:#1f2427; --bp-ink:#e8eef0; --bp-edge:#384247; }
     :host([data-theme="technika"][data-appearance="dark"]) { --bp-face:#2a3125; --bp-ink:#e3ecd2; --bp-edge:#55623f; --bp-on:#8fe07a; }
     :host([data-theme="technika"][data-palette="graphite"][data-appearance="dark"]) { --bp-face:#262c30; --bp-ink:#e4e9ec; --bp-edge:#4a555c; }
@@ -3106,7 +3112,9 @@
     .ap-tabs { display:grid; grid-template-columns:1fr 1fr 1.35fr; gap:4px; padding:3px; margin-bottom:10px; border-radius:11px; background:var(--ap-field); }
     .ap-tabs button { display:flex; align-items:center; justify-content:center; gap:5px; min-height:34px; padding:0 6px; border:0; border-radius:8px; cursor:pointer;
       background:transparent; color:var(--ap-muted); font:inherit; font-size:13px; font-weight:650; white-space:nowrap; }
-    .ap-tabs button[aria-selected="true"] { background:var(--ap-bg); color:var(--ap-ink); box-shadow:0 0 0 1.5px var(--ap-active), 0 1px 4px #0003; }
+    .ap-tabs button[aria-selected="true"] { background:var(--ap-bg); color:var(--ap-ink); font-weight:750;
+      box-shadow:0 0 0 1.5px #2fd45a, 0 0 9px rgba(47,212,90,.55); }
+    .ap-body { border-top:1px solid var(--ap-edge); padding-top:10px; }
     .ap-tabs .ap-workshop-t { width:18px; height:18px; font-size:10px; }
     .ap-body { min-height:96px; }
     .ap-ws .ws-intro { margin-top:0; }
@@ -3981,6 +3989,13 @@ ${gridStyles}
     .al-tile[aria-pressed="true"]{border-color:var(--al);box-shadow:0 0 0 2px color-mix(in srgb,var(--al) 40%,transparent),0 0 12px var(--al)}
     .al-sheet{display:grid;gap:7px;padding:8px;border:1px solid #ff3b3b88;border-radius:8px;background:#0b1013}
     .al-sheet input[type="search"]{height:34px;padding:0 9px;border-radius:5px;border:1px solid var(--details-metric-edge);background:#00000055;color:var(--details-ink,#eef);font:inherit}
+    /* 0.8.48 · Search results stay dark (HA's light button style made them white on light grey). */
+    .pn-list .v-pick,.al-list .v-pick{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;width:100%;padding:7px 10px;text-align:left;
+      border-radius:7px;border:1px solid #2a3a44;background:#141c21;color:#eef4f7;font:inherit;cursor:pointer}
+    .pn-list .v-pick b,.al-list .v-pick b{color:#f4faff;font-weight:600}
+    .pn-list .v-pick small,.al-list .v-pick small{color:#8fa4b0}
+    .pn-list .v-pick em{font-style:normal;font-size:.82em;color:#b9d79a;flex:none;max-width:35%;overflow:hidden;text-overflow:ellipsis}
+    .pn-list .v-pick:hover,.al-list .v-pick:hover{border-color:#f2b632}
     .al-sheet .v-pick{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;text-align:left}
     .al-sheet .v-pick em{font-style:normal;font-size:.82em;color:#8fa1aa;flex:none}
     .al-sheet .v-pick em[data-on="true"]{color:#ff6b5e}
@@ -6488,6 +6503,8 @@ ${gridStyles}
 
     openAppearance() {
       if (!this.isConnected || !this.config || !this.appearanceDialog.hidden) return;
+      // 0.8.48 · An open panel value window would stay under the menu, so close it first.
+      if (this.panelDialogState) { this.panelDialogState = null; this.renderPanelDialog(); }
       this.apTab = this.apTab === "motion" || this.apTab === "workshop" ? this.apTab : "themes";
       this.workshopView = this.apTab === "workshop" ? "list" : null;
       this.renderAppearance();
