@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.49";
+  const version = "Alpha 0.8.50";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -19,7 +19,7 @@
     { value: "3d", label: "3D" },
   ];
   const manualAppearances = ["light", "dark"];
-  const visualValues = { lcd_scene3d:["scene","separate"], lcd_motion:["on","off"], lcd_theme:["classic","technika","3d"], lcd_palette:["olive","graphite"],
+  const visualValues = { lcd_scene3d:["scene","separate"], lcd_motion:["on","off"], lcd_theme:["classic","technika","3d"], lcd_palette:["olive","graphite","ice"],
     lcd_appearance:["light","dark","auto"], lcd_auto_source:["ha","sun","device"], lcd_particles:["dot","glow","packet"] };
   /*
    * 0.8.33 · «Майстерня»: personal options ordered by the card's sponsors. They are not for everyone,
@@ -2926,6 +2926,7 @@
     .ap-swatches button[aria-pressed="true"] { box-shadow:0 0 0 2px var(--ap-active); }
     .ap-swatches [data-visual-value="olive"] { background:#566b39; }
     .ap-swatches [data-visual-value="graphite"] { background:#42494d; }
+    .ap-swatches [data-visual-value="ice"] { background:radial-gradient(circle at 38% 32%, #9fbad0, #4f7190 70%, #34506a); }
     .look3d-only { display:none; }
     :host([data-look="3d"]) .look3d-only { display:inline; }
     :host([data-look="3d"]) .gauge > .technika-only, :host([data-look="3d"]) .gauge > .track, :host([data-look="3d"]) .gauge > .fill,
@@ -3304,6 +3305,146 @@
     :host([data-theme="technika"][data-palette="graphite"][data-appearance="dark"]) .battery-bolt { fill:#2a3238; }
     :host([data-theme="technika"][data-palette="graphite"][data-appearance="dark"]) .screen [stroke="#748451" i] { stroke:#8d9aa3; }
     :host([data-theme="technika"][data-palette="graphite"][data-appearance="dark"]) .screen [stroke="#bdc894" i] { stroke:#c3ccd2; }
+    /* 0.8.50 · «Крига» (ice) palette: the graphite rules with a cold steel-blue tint. */
+    :host([data-theme="technika"][data-palette="ice"]) .mi-box { fill:#21303e; stroke:#98afc4; }
+    :host([data-theme="technika"][data-palette="ice"]) :is(.mi-panel, .mi-wire) { stroke:#98afc4; }
+    :host([data-theme="technika"][data-palette="ice"]) .card-name { fill:#b1c3d2; }
+    :host([data-palette="ice"]) .t-fill { stroke:#7e95a9; }
+    :host([data-palette="ice"]) .t-glow { stroke:#728ea7; }
+    :host([data-palette="ice"]) .t-inner,:host([data-palette="ice"]) .t-letter-light { stroke:#ffffff; }
+    :host([data-palette="ice"]) #deye-t-fill stop:nth-child(1) { stop-color:#637c91; }
+    :host([data-palette="ice"]) #deye-t-fill stop:nth-child(2) { stop-color:#344b5f; }
+    :host([data-palette="ice"][data-appearance="dark"]) .t-fill { stroke:#cfd9e1; }
+    :host([data-palette="ice"][data-appearance="dark"]) .t-glow { stroke:#a6b8c7; opacity:.9; }
+    :host([data-palette="ice"][data-appearance="dark"]) #deye-t-fill stop:nth-child(1) { stop-color:#4d6274; }
+    :host([data-palette="ice"][data-appearance="dark"]) #deye-t-fill stop:nth-child(2) { stop-color:#1f2e3b; }
+    :host([data-theme="technika"][data-palette="ice"]) { --tk-surface:#e1e7ec; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) { --tk-surface:#17212a; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) { --bp-face:#1e2c38; --bp-ink:#e2e8ee; --bp-edge:#66829b; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) { --bp-sheet:#e7ecf1f2; --bp-face:#f7f9fa; --bp-ink:#192631; --bp-edge:#7e96ab; --bp-on:#33628b; }
+    :host([data-theme="technika"][data-palette="ice"]) .screen { background:#e1e6eb; box-shadow:inset 0 0 0 1px var(--technika-frame-edge); }
+    :host([data-theme="technika"][data-palette="ice"]) #deye-technika-face stop:nth-child(1) { stop-color:#f2f4f6; }
+    :host([data-theme="technika"][data-palette="ice"]) #deye-technika-face stop:nth-child(2) { stop-color:#dee4e9; }
+    :host([data-theme="technika"][data-palette="ice"]) #deye-technika-face stop:nth-child(3) { stop-color:#afbdca; }
+    :host([data-theme="technika"][data-palette="ice"]) .track { stroke:#9bacbb; }
+    :host([data-theme="technika"][data-palette="ice"]) .settings,
+    :host([data-theme="technika"][data-palette="ice"]) .details-screen { background:#dee4e9; }
+    :host([data-theme="technika"][data-palette="ice"]) .appearance-dialog { --ap-bg:#e7ebef; --ap-field:#d8e0e7; --ap-active:#40586d; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen { background:#1b2731; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) { --dark-header:linear-gradient(180deg,#2e4254,#253645); --dark-tile:#253645; --dark-field:#1d2a35; --dark-plot:#1c2935; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(1) { stop-color:#344a5d; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(2) { stop-color:#283a4a; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(3) { stop-color:#202e3a; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .track { stroke:#253442; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .settings,
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .details-screen { background:#1d2a35; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .appearance-dialog { --ap-bg:#1d2933; --ap-field:#283a49; --ap-active:#94b0c9; }
+    :host([data-theme="technika"][data-palette="ice"]) {
+      --technika-frame:#1d2a35; --technika-frame-edge:#425464;
+      --flow:#4d6a83; --flow-edge:#3f5a71; --flow-body:#b5c8d8;
+    }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen { background:#e1e7ec; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .top,
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .value { fill:#192632; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .scale,
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .unit { fill:#405364; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .soc,
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .soc-side { fill:#254765; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .track { stroke:#9dafbf; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .status { stroke:#3d5265; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .status-ring { stroke:#d9e2ea; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .generator { color:#415669; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-face stop:nth-child(1) { stop-color:#f4f6f8; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-face stop:nth-child(2) { stop-color:#e0e7ed; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-face stop:nth-child(3) { stop-color:#b1c0cd; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-dark stop:nth-child(1) { stop-color:#6e89a0; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-dark stop:nth-child(2) { stop-color:#4a5f72; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-dark stop:nth-child(3) { stop-color:#283c4d; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-light stop:nth-child(1) { stop-color:#f7f8f9; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-light stop:nth-child(2) { stop-color:#d5dee6; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-icon-light stop:nth-child(3) { stop-color:#a1b3c3; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-gear stop:nth-child(1) { stop-color:#8ea3b6; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-gear stop:nth-child(2) { stop-color:#637e95; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-gear stop:nth-child(3) { stop-color:#485d6f; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-gear stop:nth-child(4) { stop-color:#2e4457; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-status stop:nth-child(1) { stop-color:#5f7b93; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-status stop:nth-child(2) { stop-color:#415668; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) #deye-technika-status stop:nth-child(3) { stop-color:#273b4c; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#3e4929" i] { stroke:#293d4e; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#394927" i] { stroke:#253746; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [fill="#394927" i],
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [fill="#1c3a2f" i] { fill:#253746; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#1c3a2f" i] { stroke:#253746; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [fill="#486f59" i] { fill:#4f677c; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [fill="#f1f3d4" i] { fill:#f3f6f9; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#e6ebc9" i],
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#f5f8df" i],
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#f3f5dc" i] { stroke:#f1f4f7; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#c3d9cc" i],
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#d3e2cd" i],
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#d2e6d3" i] { stroke:#ccd7e1; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#223d33" i] { stroke:#213241; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .screen [stroke="#d5dfb4" i] { stroke:#dde4eb; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .settings {
+      --lcd-ink:#1b2a37; --lcd-line:#5f7c95; --lcd-field:#f3f6f8; --lcd-dark:#253b4e; --lcd-button:#ffffff70;
+      --lcd-hover:#ccd7e1; --lcd-hint:#30485d; --lcd-focus:#193d5c;
+      --lcd-adjust-surface:#e1e7ed; --lcd-adjust-edge:#6c88a1; --lcd-adjust-button:#edf1f5;
+    }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .settings-header { background:linear-gradient(180deg,#beccd9,#e0e6ec); }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .settings-button[data-settings-button="apply"]:enabled { background:#364e63; }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .details-screen {
+      --details-ink:#172531; --details-muted:#2e475c; --details-rule:#5d7b9641; --details-zero:#5d7b96b0;
+      --details-edge:#5d7b96; --details-metric-edge:#6886a080; --details-metric-face:#f6f8f9a0;
+      --details-plot-face:#f3f6f9a6; --details-line:#305677; --details-focus:#305677;
+    }
+    :host([data-theme="technika"][data-palette="ice"]:not([data-appearance="dark"])) .details-header { background:linear-gradient(180deg,#edf1f4,#cbd7e1); }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) {
+      --dark-track:#293c4d; --dark-display-ink:#edf1f5; --dark-value:#f1f5f8; --dark-unit:#becbd7; --dark-soc:#c0d6ea;
+      --dark-status:#f4f7fa; --dark-status-edge:#7c97ae;
+      --flow:#a5bbcf; --flow-edge:#425b71; --flow-body:#d6e2ec;
+      --dark-header:linear-gradient(180deg,#2f4456,#253747); --dark-divider:#6e8aa2; --dark-tile:#253645; --dark-edge:#65829b;
+      --dark-ink:#e4eaef; --dark-control-ink:#edf1f4; --dark-muted:#b2c1cf; --dark-field:#1b2935; --dark-field-edge:#829aaf;
+      --dark-hover:#304659; --dark-mark:#cfdeec; --dark-apply:#374e62; --dark-plot:#1e2c38; --dark-rule:#31485c;
+      --dark-zero:#708aa0; --dark-trace:#c5d4e2;
+    }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen { background:#17212a; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .settings,
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .details-screen { background:#1b2935; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .generator { color:#ccd7e1; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .gauge > circle.technika-only { stroke:#7b94a9; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .status-ring { stroke:#dee7ef; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(1) { stop-color:#334a5f; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(2) { stop-color:#283b4c; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-face stop:nth-child(3) { stop-color:#1f2e3b; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-dark stop:nth-child(1) { stop-color:#bdcbd7; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-dark stop:nth-child(2) { stop-color:#8da2b5; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-dark stop:nth-child(3) { stop-color:#5d778d; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-light stop:nth-child(1) { stop-color:#e6ecf1; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-light stop:nth-child(2) { stop-color:#b5c4d1; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-icon-light stop:nth-child(3) { stop-color:#7f96ab; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-gear stop:nth-child(1) { stop-color:#beccd8; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-gear stop:nth-child(2) { stop-color:#9eb1c1; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-gear stop:nth-child(3) { stop-color:#7790a5; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-gear stop:nth-child(4) { stop-color:#587288; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-status stop:nth-child(1) { stop-color:#4b6277; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-status stop:nth-child(2) { stop-color:#2e455a; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) #deye-technika-status stop:nth-child(3) { stop-color:#1e2d3b; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#3e4929" i] { stroke:#becbd7; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#e6ebc9" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#f5f8df" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#f3f5dc" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#eaf2d1" i] { stroke:#edf1f5; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#c3d9cc" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#d3e2cd" i] { stroke:#d0dbe4; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#394927" i] { stroke:#213241; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [fill="#486f59" i] { fill:#6c88a0; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [fill="#f1f3d4" i] { fill:#e7edf2; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [fill="#394927" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [fill="#2c4538" i],
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .battery-bolt { fill:#213241; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#748451" i] { stroke:#819aaf; }
+    :host([data-theme="technika"][data-palette="ice"][data-appearance="dark"]) .screen [stroke="#bdc894" i] { stroke:#becbd7; }
+
 
     /* ── Олива · «Контрастна» (0.8.13): deeper olive icons, darker and bolder numbers, clearer scale ── */
     :host([data-theme="technika"][data-palette="olive"]:not([data-appearance="dark"])) .value,
@@ -4041,6 +4182,12 @@ ${gridStyles}
     .g-hist h3{margin:0;font-size:clamp(12px,3.3cqi,16px)}
     .g-hist-plot{height:90px;background:linear-gradient(to top,var(--details-rule) 1px,transparent 1px) 0 0/100% 33%}
     .g-hist-plot.big{height:200px}
+    .g-flip{display:flex;align-items:center;gap:10px;width:calc(100% - 18px);margin:8px 9px 2px;padding:8px 10px;border-radius:8px;cursor:pointer;text-align:left;font:inherit;
+      border:1px solid var(--details-metric-edge);background:var(--details-metric-face);color:var(--details-ink)}
+    .g-flip>span{flex:1;display:grid;gap:2px}.g-flip b{font-size:13px}.g-flip small{font-size:11.5px;color:var(--details-muted)}
+    .g-flip i{flex:none;position:relative;width:38px;height:22px;border-radius:11px;background:#7d8a92}
+    .g-flip i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s}
+    .g-flip[aria-checked="true"] i{background:#2fbf6a}.g-flip[aria-checked="true"] i::after{transform:translateX(16px)}
     .g-note{margin:0 9px 9px;padding:6px 8px;border-radius:4px;border:1px dashed var(--details-metric-edge);color:var(--details-muted);font-size:12px;line-height:1.35}
     .g-ed .v-sheet{margin:2px 0 4px;color:#eaf3fb;font-size:14px}
     .v-sheet .v-step{display:block;color:#ffe2a0}
@@ -4679,6 +4826,13 @@ ${gridStyles}
       if (this.generalAction(args)) return;
       if (this.panelAction(args)) return;
       if (this.alarmAction(args)) return;
+      if (args.gflip) {
+        const next = { ...this.config };
+        const on = !installedInverters(next).some(index => next[inverterField(index, args.gflip)] === true);
+        for (const index of installedInverters(next)) { const key = inverterField(index, args.gflip); if (on) next[key] = true; else delete next[key]; }
+        this.commit(next);
+        return;
+      }
       if (this.screenAction(args)) return;
       if (this.visualAction(args)) return;
       if (args.view) {
@@ -4855,8 +5009,16 @@ ${gridStyles}
         config, states:this.screenStates(), source, page, edit:true, sel:this.gridSel, t, english,
         sheet:(name, order) => this.gridSheetHtml(name, order), runtimeSheet:() => this.runtimeSheetHtml(),
       }) + (page === "main" && !layout.chartPage ? history : "");
+      // 0.8.50 · Sign switches live in the visual window too (not only in the «List» view).
+      const flipKey = { battery:"invert_battery", grid:"invert_grid" }[source];
+      const flipOn = flipKey ? installedInverters(this.config).some(index => this.config[inverterField(index, flipKey)] === true) : false;
+      const flip = flipKey && page === "main" ? `<button type="button" class="g-flip" data-gflip="${flipKey}" role="switch" aria-checked="${flipOn}">
+          <span><b>${escapeHtml(source === "battery" ? t("Positive battery reading means charging", "Додатний показ АКБ означає заряд") : t("Negative grid reading means import", "Від’ємний показ мережі означає імпорт"))}</b>
+          <small>${escapeHtml(source === "battery"
+            ? t("Turn on if charging shows as discharge (orange, flow out of the battery).", "Увімкніть, якщо заряд показується як розряд (помаранчевим, потік з АКБ).")
+            : t("Turn on if import from the grid shows as export.", "Увімкніть, якщо споживання з мережі показується як віддача."))}</small></span><i aria-hidden="true"></i></button>` : "";
       const dark = this.hassData?.themes?.darkMode === true;
-      slot.innerHTML = `<div class="g-ed${dark ? " dark" : ""}">${head}${body}</div>`;
+      slot.innerHTML = `<div class="g-ed${dark ? " dark" : ""}">${head}${flip}${body}</div>`;
       if (this.gridScroll) {
         this.gridScroll = false;
         slot.querySelector(".v-sheet")?.scrollIntoView({ block:"nearest", behavior:"smooth" });
@@ -6239,7 +6401,8 @@ ${gridStyles}
       this.dataset.motion = this.visualConfig().lcd_motion === "off" ? "off" : "on";
       this.dataset.scene = this.visualConfig().lcd_scene3d === "separate" ? "separate" : "scene";
       this.applyWorkshop();
-      this.dataset.palette = this.visualConfig().lcd_palette === "graphite" ? "graphite" : "olive";
+      const paletteName = this.visualConfig().lcd_palette;
+      this.dataset.palette = paletteName === "graphite" || paletteName === "ice" ? paletteName : "olive";
       this.dataset.frame = storedFrame();
       this.updateAppearance(true);
       this.update3d(true);
@@ -6545,7 +6708,7 @@ ${gridStyles}
       const row = (id, label, content) => `<span class="ap-label" id="ap-${id}">${label}</span><div class="ap-seg" role="group" aria-labelledby="ap-${id}">${content}</div>`;
       const technika = config.lcd_theme === "technika" || config.lcd_theme === "3d";
       const auto = !manualAppearances.includes(config.lcd_appearance);
-      const palette = config.lcd_palette === "graphite" ? t("Graphite", "Графіт") : t("Olive", "Олива");
+      const palette = config.lcd_palette === "graphite" ? t("Graphite", "Графіт") : config.lcd_palette === "ice" ? t("Ice", "Крига") : t("Olive", "Олива");
       const sources = visualValues.lcd_auto_source;
       const sourceName = { ha:t("by HA theme", "за темою HA"), sun:t("by the sun", "за сонцем"), device:t("by device", "за пристроєм") }[config.lcd_auto_source] ?? "";
       const dots = `<span class="ap-dots" aria-hidden="true">${sources.map(source => `<i${source === config.lcd_auto_source ? " data-current" : ""}></i>`).join("")}</span>`;
@@ -6578,7 +6741,7 @@ ${gridStyles}
           </div>
           ${technika ? `<span class="ap-label" id="ap-palette">${t("Palette", "Палітра")}</span>
             <div class="ap-swatches" role="group" aria-labelledby="ap-palette">
-              ${button("lcd_palette", "olive", "", ` aria-label="${t("Olive", "Олива")}"`)}${button("lcd_palette", "graphite", "", ` aria-label="${t("Graphite", "Графіт")}"`)}
+              ${button("lcd_palette", "olive", "", ` aria-label="${t("Olive", "Олива")}"`)}${button("lcd_palette", "graphite", "", ` aria-label="${t("Graphite", "Графіт")}"`)}${button("lcd_palette", "ice", "", ` aria-label="${t("Ice", "Крига")}"`)}
               <span>${palette}</span>
             </div>
             ${row("frame", t("Frame", "Рамка"),
