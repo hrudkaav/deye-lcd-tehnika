@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.50";
+  const version = "Alpha 0.8.51";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -56,6 +56,14 @@
   const panelCells = (config) => (Array.isArray(config?.panel_cells) ? config.panel_cells : [])
     .filter(cell => cell && typeof cell.entity === "string" && cell.entity.includes(".")).slice(0, panelCellsMax);
   const storedWorkshop = () => { try { const value = JSON.parse(localStorage.getItem(workshopKey) || "{}"); return value && typeof value === "object" ? value : {}; } catch { return {}; } };
+  // 0.8.51 · Fallback from the card settings (`workshop: [button-panel, air-raid]`) until the options are chosen in «Т».
+  const effectiveWorkshop = (config) => {
+    let saved = null;
+    try { saved = localStorage.getItem(workshopKey); } catch { saved = null; }
+    if (saved !== null) return storedWorkshop();
+    const list = Array.isArray(config?.workshop) ? config.workshop : typeof config?.workshop === "string" ? config.workshop.split(/[\s,]+/) : [];
+    return Object.fromEntries(list.filter(id => typeof id === "string" && id).map(id => [id.trim(), true]));
+  };
   const workshopOptionIds = new Set(workshop.flatMap(entry => entry.options.map(option => option.id)));
   // One language switch for the card and its editor: the flags in «Т» and the editor field write the same browser value.
   const languageKey = "deye-lcd-tehnika:language";
@@ -63,6 +71,7 @@
   const storedLanguage = () => { try { const value = localStorage.getItem(languageKey); return value === "en" || value === "uk" ? value : null; } catch { return null; } };
   const storeLanguage = (value) => {
     try { localStorage.setItem(languageKey, value === "en" ? "en" : "uk"); } catch { /* kept for this page only */ }
+    prefSync.save();
     window.dispatchEvent(new CustomEvent(languageEvent, { detail:value }));
   };
   // Frame of the ТЕХНіКА cards: one switch shared with the «Графік відключень · ТЕХНіКА» card.
@@ -71,7 +80,53 @@
   const storedFrame = () => { try { return localStorage.getItem(frameKey) === "off" ? "off" : "on"; } catch { return "on"; } };
   const storeFrame = (value) => {
     try { localStorage.setItem(frameKey, value === "off" ? "off" : "on"); } catch { /* this page only */ }
+    prefSync.save();
     window.dispatchEvent(new CustomEvent(frameEvent, { detail:value }));
+  };
+  // 0.8.51 · The look, Workshop options, the panel state and the language are also kept on the Home Assistant
+  // server (the user's own frontend data), so clearing the app cache or another device keeps them.
+  // The browser store stays a fast cache; the server copy wins when the card starts.
+  const appearancePrefix = "deye-lcd:appearance:";
+  const prefsEvent = "deye-lcd-tehnika-prefs";
+  const prefSync = {
+    key:"deye_lcd_tehnika", conn:null, loading:null, ready:false, timer:0,
+    synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name.startsWith(appearancePrefix + "v3:"); },
+    snapshot() {
+      const out = {};
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const name = localStorage.key(i);
+          if (name && this.synced(name)) out[name] = localStorage.getItem(name);
+        }
+      } catch { /* no browser store */ }
+      return out;
+    },
+    load(hass) {
+      if (this.loading || !hass?.connection?.sendMessagePromise) return this.loading;
+      this.conn = hass.connection;
+      this.loading = this.conn.sendMessagePromise({ type:"frontend/get_user_data", key:this.key }).then(answer => {
+        const saved = answer?.value?.prefs;
+        this.ready = true;
+        if (!saved || typeof saved !== "object" || !Object.keys(saved).length) { this.save(); return; }
+        let changed = false;
+        try {
+          for (const [name, value] of Object.entries(saved)) {
+            if (typeof value !== "string" || !this.synced(name) || localStorage.getItem(name) === value) continue;
+            localStorage.setItem(name, value);
+            changed = true;
+          }
+        } catch { /* no browser store: the server copy cannot be applied here */ }
+        if (changed) window.dispatchEvent(new CustomEvent(prefsEvent));
+      }).catch(() => { this.ready = true; });
+      return this.loading;
+    },
+    save() {
+      if (!this.conn || !this.ready) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.conn.sendMessagePromise({ type:"frontend/set_user_data", key:this.key, value:{ v:1, prefs:this.snapshot() } }).catch(() => {});
+      }, 700);
+    },
   };
   // Release check: the card asks GitHub at most every two hours and shares the answer between its copies on the page.
   const releaseUrl = "https://api.github.com/repos/hrudkaav/deye-lcd-tehnika/releases/latest";
@@ -1817,8 +1872,10 @@
     const onGrid = status ? status.on > 0 : gridPower !== null && Math.abs(gridPower) >= idle;
     const load = powerTotal(powerSources(config, gaugeByKey.load_power), states);
     const charging = power !== null && power <= -idle;
-    const label = charging ? t("Time to full charge", "До повного заряду")
-      : onGrid ? t("If the grid goes down", "Якщо зникне мережа") : t("Battery runtime", "Час роботи від АКБ");
+    const label = charging ? t("To full charge", "До повного заряду")
+      : onGrid ? t("If the grid goes down", "Якщо зникне мережа") : t("To the discharge threshold", "До порогу розряду");
+    // 0.8.51 · Short time like the main screen («5г 41хв»); over two days stays in words.
+    const durationText = (minutes, tr) => minutes >= 48 * 60 ? tr("over 2 days", "понад 2 доби") : shortDuration(minutes, preferEnglish(config));
     let value = "—", note;
     if (!capacity) note = t("Set the battery capacity in the card editor (Main screen → Battery).", "Вкажіть ємність АКБ у редакторі картки («Головний екран» → Батарея).");
     else if (soc === null) note = socInVolts(states[config.battery_soc]) ? t("The time needs the battery charge in %; the Charge field shows volts.", "Для розрахунку часу потрібен заряд у %, а в полі «Заряд» — вольти.")
@@ -1838,7 +1895,8 @@
       value = soc <= cutoff ? t("Threshold reached", "Поріг досягнуто") : durationText(capacity.kwh * (soc - cutoff) / 100 / (power / 1000) * 60, t);
       note = t(`down to ${number(cutoff)} % (${cutoffSourceText(runtimeCutoffSource(config, states), t)}) · ${number(capacity.kwh)} kWh · at the current power`, `до ${number(cutoff)} % (${cutoffSourceText(runtimeCutoffSource(config, states), t)}) · ${number(capacity.kwh)} кВт·год · за поточною потужністю`);
     }
-    return { label, value, note, charging:charging && value !== "—", capacity, cutoff };
+    const dir = value === "—" ? "none" : charging ? "charge" : onGrid ? "idle" : "discharge";
+    return { label, value, note, dir, charging:charging && value !== "—", capacity, cutoff };
   }
 
   // 0.8.37 · Short battery time on the main screen: shown only while the battery charges or discharges.
@@ -1932,6 +1990,9 @@
         title="${escapeHtml(hasEditorBinding(id) ? id : t("Tap to choose an entity", "Натисніть, щоб вибрати сутність"))}">${prefix ? `<i>${escapeHtml(prefix)}</i>` : ""}${inner}</button>`;
     };
     const sizeClass = (n) => layout.runtime ? (n <= 2 ? " half" : " third") : layout.tiles.length === 5 ? (n <= 3 ? " third" : " half") : "";
+    // 0.8.51 · Entity behind a reading (for Home Assistant's own window).
+    const entityAt = (name) => { const v = config[name]; return typeof v === "string" && states[v] ? v : ""; };
+    const mi = (id) => id ? ` data-mi="${escapeHtml(id)}" role="button" tabindex="0"` : "";
     const tileHtml = (tile, n) => {
       const keyMark = tile.main ? `<span class="key">${escapeHtml(t("MAIN", "ГОЛОВНА"))}</span>` : "";
       if (edit) {
@@ -1950,7 +2011,7 @@
       if (tile.k === "signal") {
         const bound = hasEditorBinding(config.generator_signal_state);
         const on = bound && generatorActive(config, states);
-        return `<div class="g-tile${sizeClass(n)}" style="order:${n * 2}"><dt>${L(tile.label)}</dt><span class="g-stat">${gridIcons[!bound ? "none" : on ? "ok" : "off"]}</span><span class="g-stat-t">${escapeHtml(!bound ? "—" : on ? t("On", "Увімк.") : t("Off", "Вимк."))}</span></div>`;
+        return `<div class="g-tile${sizeClass(n)}" style="order:${n * 2}"${mi(entityAt("generator_signal_state"))}><dt>${L(tile.label)}</dt><span class="g-stat">${gridIcons[!bound ? "none" : on ? "ok" : "off"]}</span><span class="g-stat-t">${escapeHtml(!bound ? "—" : on ? t("On", "Увімк.") : t("Off", "Вимк."))}</span></div>`;
       }
       if (tile.k === "status") {
         const status = gridStatus(config, states, indices);
@@ -1966,9 +2027,11 @@
       const total = gridFormat(tile, gridTotal(config, states, source, tile, indices), english);
       const split = parallel ? `<div class="g-split">${indices.map(index => {
         const row = gridReading(config, states, source, tile, index);
-        return `<span><i>#${index + 1}</i><b>${escapeHtml(gridFormat(tile, row?.v ?? null, english).text)}</b></span>`;
+        return `<span${mi(entityAt(inverterField(index, tile.field)))}><i>#${index + 1}</i><b>${escapeHtml(gridFormat(tile, row?.v ?? null, english).text)}</b></span>`;
       }).join("")}</div>` : "";
-      return `<div class="g-tile${sizeClass(n)}" style="order:${n * 2}"><dt>${L(tile.label)}</dt><dd>${escapeHtml(total.text)}<small>${escapeHtml(total.unit)}</small></dd>${parallel ? `<span class="g-agg">${L(gridAggText[tile.agg] ?? gridAggText.avg)}</span>` : ""}${split}</div>`;
+      // The total has no entity of its own in parallel: it opens inverter 1's entity.
+      const mainId = indices.map(index => entityAt(inverterField(index, tile.field))).find(Boolean) ?? "";
+      return `<div class="g-tile${sizeClass(n)}" style="order:${n * 2}"${mi(mainId)}><dt>${L(tile.label)}</dt><dd>${escapeHtml(total.text)}<small>${escapeHtml(total.unit)}</small></dd>${parallel ? `<span class="g-agg">${L(gridAggText[tile.agg] ?? gridAggText.avg)}</span>` : ""}${split}</div>`;
     };
     if (o.page === "sub") {
       return indices.map(index => {
@@ -1984,7 +2047,7 @@
           const name = inverterField(index, gridSubField(source, column, metric.k));
           if (edit) return `<td class="e">${slotHtml(name, metric)}</td>`;
           const shown = gridFormat(metric, gridValue(metric.k, metric.unit, config[name], states), english);
-          return `<td>${escapeHtml(shown.text)}${shown.text === "—" || wide ? "" : `<small>${escapeHtml(shown.unit)}</small>`}</td>`;
+          return `<td${mi(entityAt(name))}>${escapeHtml(shown.text)}${shown.text === "—" || wide ? "" : `<small>${escapeHtml(shown.unit)}</small>`}</td>`;
         }).join("")}${add ? "<td></td>" : ""}</tr>`).join("");
         const sheet = edit && sel && sel !== "__runtime" && columns.some(column => gridSubMetrics.some(({ k }) => inverterField(index, gridSubField(source, column, k)) === sel)) ? o.sheet(sel) : "";
         return `<div class="g-tbl" data-cols="${columns.length + (add ? 1 : 0)}"><table><caption>${escapeHtml(caption)}</caption>
@@ -2006,7 +2069,10 @@
           <small>${escapeHtml(capacity ? t(`capacity ${origin[capacity.source]}`, `ємність ${origin[capacity.source]}`) + t(" · threshold ", " · поріг ") + cutoffSourceText(runtimeCutoffSource(config, states), t) : t("without capacity the time is not calculated", "без ємності час не рахується"))}</small></button>`;
       } else {
         const info = runtimeInfo(config, states, o.soc ?? combinedSoc(config, states), t);
-        runtime = `<div class="g-rt${info.charging ? " chg" : ""}" style="order:0"><span>${escapeHtml(info.label)}</span><b>${escapeHtml(info.value)}</b><small>${escapeHtml(info.note)}</small></div>`;
+        // 0.8.51 · Title and explanation on the left (wrapped by meaning), a bigger time on the right, centred.
+        const [first, ...rest] = String(info.note ?? "").split(" · ");
+        const note = rest.length ? `${escapeHtml(first)}<br>${escapeHtml(rest.join(" · "))}` : escapeHtml(first);
+        runtime = `<div class="g-rt live" data-dir="${info.dir}" style="order:0"><div class="g-rt-t"><span>${escapeHtml(info.label)}</span><small>${note}</small></div><b>${escapeHtml(info.value)}</b></div>`;
       }
     }
     let sheet = "";
@@ -2054,6 +2120,21 @@
     .g-rt b{font-size:clamp(16px,5cqi,24px);font-weight:700;text-align:end;font-variant-numeric:tabular-nums}
     .g-rt small{grid-column:1/-1;color:var(--details-muted);font-size:clamp(10px,2.8cqi,13px)}
     .g-rt.chg b{color:#2fbf6a}
+    .g-rt.live{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:8px 12px}
+    .g-rt.live .g-rt-t{display:grid;gap:3px;min-width:0}
+    .g-rt.live .g-rt-t span{color:var(--details-ink,inherit);font-weight:700;font-size:clamp(12px,3.5cqi,16px)}
+    .g-rt.live .g-rt-t small{color:var(--details-muted);font-size:clamp(10px,2.8cqi,13px);line-height:1.3}
+    .g-rt.live b{font-size:clamp(20px,6.6cqi,32px);line-height:1;white-space:nowrap;align-self:center}
+    .g-rt.live[data-dir="charge"] b{color:#229d56}.g-rt.live[data-dir="discharge"] b{color:#d9822b}.g-rt.live[data-dir="idle"] b{color:#7d878c}
+    :host([data-appearance="dark"]) .g-rt.live[data-dir="charge"] b{color:#57e389}:host([data-appearance="dark"]) .g-rt.live[data-dir="discharge"] b{color:#ffb056}
+    :host([data-appearance="dark"]) .g-rt.live[data-dir="idle"] b{color:#a3adb2}
+    :host([data-theme="classic"]:not([data-look="3d"])) .g-rt.live[data-dir="charge"] b{color:#6ff09c}:host([data-theme="classic"]:not([data-look="3d"])) .g-rt.live[data-dir="discharge"] b{color:#ffc078}
+    :host([data-theme="classic"]:not([data-look="3d"])) .g-rt.live[data-dir="idle"] b{color:#c7d3da}
+    /* 0.8.51 · Tiles with an entity open Home Assistant's own window (history, settings). */
+    [data-mi]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+    .g-tile[data-mi]:hover,.g-tile[data-mi]:focus-visible{border-color:var(--details-muted)}
+    .g-tile[data-mi]:active,.g-split [data-mi]:active,td[data-mi]:active{filter:brightness(.92)}
+    .g-split [data-mi]{border-radius:3px}.g-split [data-mi]:hover{background:var(--details-rule)}
     .g-row{display:flex;gap:6px;margin:0 9px 7px}
     .g-btn{display:flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-width:38px;min-height:34px;padding:0 9px;border:1px solid var(--details-metric-edge);border-radius:4px;background:var(--details-metric-face);color:inherit;cursor:pointer;font:600 13px var(--lcd-font,Roboto,Arial,sans-serif);touch-action:manipulation}
     .g-row .g-btn{flex:1}
@@ -6135,9 +6216,10 @@ ${gridStyles}
         }
         if (button?.dataset.workshopSponsor) { this.workshopView = button.dataset.workshopSponsor; this.renderAppearance(); this.appearanceDialog.querySelector("[data-workshop-back]")?.focus({ preventScroll:true }); return; }
         if (button?.dataset.workshopOption) {
-          const id = button.dataset.workshopOption, enabled = storedWorkshop();
+          const id = button.dataset.workshopOption, enabled = effectiveWorkshop(this.config);
           if (enabled[id] === true) delete enabled[id]; else enabled[id] = true;
           try { localStorage.setItem(workshopKey, JSON.stringify(enabled)); } catch { /* this page only */ }
+          prefSync.save();
           this.applyWorkshop();
           this.update();
           this.renderAppearance();
@@ -6196,7 +6278,17 @@ ${gridStyles}
       this.detailsScreen = select(".details-screen");
       this.detailsTitle = select("#details-title");
       this.detailsBody = select("[data-details-body]");
+      const moreInfo = (target) => {
+        const item = target.closest?.("[data-mi]");
+        if (!item || !this.detailsBody.contains(item)) return false;
+        this.dispatchEvent(new CustomEvent("hass-more-info", { detail:{ entityId:item.dataset.mi }, bubbles:true, composed:true }));
+        return true;
+      };
+      this.detailsBody.addEventListener("keydown", event => {
+        if ((event.key === "Enter" || event.key === " ") && moreInfo(event.target)) event.preventDefault();
+      });
       this.detailsBody.addEventListener("click", event => {
+        if (!event.target.closest("[data-gact]") && moreInfo(event.target)) return;
         const button = event.target.closest("[data-gact]");
         if (!button || !this.detailsKey) return;
         const page = button.dataset.gact === "sub" ? "sub" : button.dataset.gact === "chart" ? "chart" : null;
@@ -6459,6 +6551,7 @@ ${gridStyles}
     }
 
     set hass(hass) {
+      if (!prefSync.loading && hass?.connection) prefSync.load(hass);
       const historyConnected = typeof this.hassData?.callWS !== "function" && typeof hass?.callWS === "function";
       const previousUser = this.hassData?.user?.id;
       const previous = this.hassData;
@@ -6486,6 +6579,16 @@ ${gridStyles}
       this.onFrameStorage ??= (event) => { if (event.key === frameKey) this.onFrame(); };
       window.addEventListener(frameEvent, this.onFrame);
       window.addEventListener("storage", this.onFrameStorage);
+      // 0.8.51 · The server copy of the look arrived: apply it to this card.
+      this.onPrefs ??= () => {
+        this.visualStorageKey = null;
+        this.dataset.frame = storedFrame();
+        if (this.sourceConfig) this.setConfig(this.sourceConfig);
+        this.applyWorkshop();
+        this.updatePanel?.(true);
+        this.update?.();
+      };
+      window.addEventListener(prefsEvent, this.onPrefs);
       this.syncFlowEngine();
       this.checkForUpdate();
       clearInterval(this.releaseTimer);
@@ -6500,6 +6603,7 @@ ${gridStyles}
       if (this.onLanguage) window.removeEventListener(languageEvent, this.onLanguage);
       if (this.onFrame) window.removeEventListener(frameEvent, this.onFrame);
       if (this.onFrameStorage) window.removeEventListener("storage", this.onFrameStorage);
+      if (this.onPrefs) window.removeEventListener(prefsEvent, this.onPrefs);
       clearInterval(this.releaseTimer);
       this.closeDetails();
       this.closeSettings();
@@ -6551,20 +6655,27 @@ ${gridStyles}
     }
 
     loadVisualPreferences() {
-      // The key no longer depends on the bound entities, so editing bindings keeps the chosen look.
-      const user = this.hassData?.user?.id ?? "";
-      const key = this.visualKey(["v2", location.pathname, this.config?.lcd_ui_key ?? "", user]);
+      // 0.8.51 · One stable key per card: no page address and no user in it. The address differed between
+      // «/lovelace» and «/lovelace/0», and the user was unknown on the first load but known after an edit,
+      // so the look «jumped» to КЛАСіК. Different looks for different cards: `lcd_ui_key` in the card settings.
+      const key = `${appearancePrefix}v3:${String(this.config?.lcd_ui_key ?? "").trim()}`;
       if (this.visualStorageKey === key) return;
       this.visualStorageKey = key;
       this.visualPreferences = {};
       try {
         let raw = localStorage.getItem(key);
         if (raw === null) {
-          // One-time migration from 0.8.11, whose key was built from the entity list.
+          // One-time migration from the older keys (address and user in the key; 0.8.11: the entity list).
+          const user = this.hassData?.user?.id ?? "";
           const entities = Object.entries(this.config ?? {}).filter(([, value]) =>
             typeof value === "string" && /^(sensor|binary_sensor)\./.test(value)).sort(([a], [b]) => a.localeCompare(b));
-          raw = localStorage.getItem(this.visualKey([location.pathname, this.config?.lcd_ui_key ?? entities, user]));
-          if (raw !== null) localStorage.setItem(key, raw);
+          const candidates = [
+            this.visualKey(["v2", location.pathname, this.config?.lcd_ui_key ?? "", user]),
+            this.visualKey(["v2", location.pathname, this.config?.lcd_ui_key ?? "", ""]),
+            this.visualKey([location.pathname, this.config?.lcd_ui_key ?? entities, user]),
+          ];
+          for (const old of candidates) { raw = localStorage.getItem(old); if (raw !== null) break; }
+          if (raw !== null) { localStorage.setItem(key, raw); prefSync.save(); }
         }
         const saved = JSON.parse(raw || "{}");
         for (const [name, values] of Object.entries(visualValues)) if (values.includes(saved?.[name])) this.visualPreferences[name] = saved[name];
@@ -6633,6 +6744,7 @@ ${gridStyles}
       let stored = true;
       try { localStorage.setItem(this.visualStorageKey, JSON.stringify(this.visualPreferences)); }
       catch { stored = false; }
+      prefSync.save();
       // Reuse setConfig so paths, icons, menus and graphs all get the same theme immediately.
       this.setConfig(this.sourceConfig ?? this.config);
       const focused = this.shadowRoot.activeElement;
@@ -6648,7 +6760,7 @@ ${gridStyles}
     workshopMarkup() {
       const t = this.t.bind(this), english = preferEnglish(this.config);
       const text = (value) => escapeHtml(english ? value?.en ?? value?.uk ?? "" : value?.uk ?? value?.en ?? "");
-      const enabled = storedWorkshop();
+      const enabled = effectiveWorkshop(this.config);
       const sponsor = workshop.find(entry => entry.id === this.workshopView);
       const head = (title) => `<div class="ws-head"><button type="button" class="ws-back" data-workshop-back aria-label="${t("Back", "Назад")}">‹</button><h3>${escapeHtml(title)}</h3></div>`;
       const listHead = "";
@@ -6662,7 +6774,7 @@ ${gridStyles}
     }
 
     applyWorkshop() {
-      const enabled = storedWorkshop();
+      const enabled = effectiveWorkshop(this.config);
       const ids = [...workshopOptionIds].filter(id => enabled[id] === true);
       if (ids.length) this.dataset.workshop = ids.join(" "); else delete this.dataset.workshop;
       const alarm = ids.includes("air-raid") && this.config ? alarmLevel(this.config, this.hassData?.states ?? {}) : "";
@@ -8022,6 +8134,7 @@ ${gridStyles}
     togglePanel() {
       const open = this.panelRow.hasAttribute("hidden");
       try { localStorage.setItem(panelOpenKey, open ? "1" : "0"); } catch { /* this page only */ }
+      prefSync.save();
       this.panelDialogState = null;
       this.updatePanel(true);
     }
@@ -8063,7 +8176,8 @@ ${gridStyles}
       if (!cell) return;
       const entity = this.hassData?.states?.[cell.entity];
       const kind = panelKind(cell.entity);
-      if (kind === "read" || !entity) {
+      const unavailable = !entity || ["unavailable", "unknown"].includes(String(entity.state).toLowerCase());
+      if (kind === "read" || unavailable) {
         // Read-only: Home Assistant's own info window with the history.
         this.dispatchEvent(new CustomEvent("hass-more-info", { detail:{ entityId:cell.entity }, bubbles:true, composed:true }));
         return;
@@ -8133,7 +8247,17 @@ ${gridStyles}
         return;
       }
       if (act === "apply") {
-        const value = Number(String(state.value).replace(",", "."));
+        let value = Number(String(state.value).replace(",", "."));
+        // 0.8.51 · A typed number is kept inside the entity's range and step (HA would refuse it otherwise).
+        const step = Number(entity.attributes?.step) || 1;
+        const min = Number(entity.attributes?.min), max = Number(entity.attributes?.max);
+        if (Number.isFinite(value)) {
+          const base = Number.isFinite(min) ? min : 0;
+          const decimals = (String(step).split(".")[1] ?? "").length;
+          value = Number((base + Math.round((value - base) / step) * step).toFixed(decimals));
+          if (Number.isFinite(min)) value = Math.max(min, value);
+          if (Number.isFinite(max)) value = Math.min(max, value);
+        }
         if (!Number.isFinite(value) || String(value) === String(Number(entity.state))) { this.panelDialogState = null; this.renderPanelDialog(); return; }
         Object.assign(state, { value:String(value), step:"confirm" });
         this.renderPanelDialog();
