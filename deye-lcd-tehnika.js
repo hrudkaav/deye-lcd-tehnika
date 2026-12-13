@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.51";
+  const version = "Alpha 0.8.52";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -44,6 +44,31 @@
   // 0.8.45 · Button panel: up to 5 cells of any entity, drawn by its kind; every change asks first.
   const panelCellsMax = 5;
   const panelOpenKey = "deye-lcd-tehnika:panel-open";
+  // 0.8.52 · One-time «tap a gauge» hint and the remembered chart range (24 h / month).
+  const hintKey = "deye-lcd-tehnika:hint-tap";
+  const chartRangeKey = "deye-lcd-tehnika:chart-range";
+  const staleMinutes = 15;
+  // Long press (≈0.55 s) runs another action and swallows the click that follows.
+  function onLongPress(element, action) {
+    let timer = 0, start = null;
+    const clear = () => { clearTimeout(timer); timer = 0; start = null; };
+    element.addEventListener("pointerdown", event => {
+      if (event.button > 0) return;
+      start = { x:event.clientX, y:event.clientY, target:event.target };
+      timer = setTimeout(() => { element.dataset.longPress = "1"; clear(); action(start?.target ?? event.target); }, 550);
+    });
+    element.addEventListener("pointermove", event => {
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clear();
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) element.addEventListener(type, clear);
+    element.addEventListener("contextmenu", event => { if (element.dataset.longPress) event.preventDefault(); });
+    element.addEventListener("click", event => {
+      if (!element.dataset.longPress) return;
+      delete element.dataset.longPress;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
   const panelDomains = ["button", "input_button", "script", "scene", "switch", "input_boolean", "light", "fan", "number", "input_number", "select", "input_select", "sensor", "binary_sensor"];
   const panelKind = (id) => {
     const domain = String(id).split(".")[0];
@@ -90,7 +115,8 @@
   const prefsEvent = "deye-lcd-tehnika-prefs";
   const prefSync = {
     key:"deye_lcd_tehnika", conn:null, loading:null, ready:false, timer:0,
-    synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name.startsWith(appearancePrefix + "v3:"); },
+    synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name === hintKey
+      || name === chartRangeKey || name.startsWith(appearancePrefix + "v3:"); },
     snapshot() {
       const out = {};
       try {
@@ -2949,6 +2975,7 @@
     :host([data-theme="technika"][data-frame="off"]) .screen { border-radius:var(--ha-card-border-radius, 12px); box-shadow:none; }
     /* Menu items with no entity: pale, dashed, a «?» badge; a tap explains where to link it. */
     .lcd-setting[data-unbound] { cursor:help; opacity:.62; }
+    :host(:not([data-admin])) .lcd-setting[data-unbound]::after { display:none; }
     .lcd-setting[data-unbound] .lcd-number-value,.lcd-setting[data-unbound] input { border-style:dashed; }
     .lcd-setting[data-unbound] input,.lcd-setting[data-unbound] select,.lcd-setting[data-unbound] button { pointer-events:none; }
     .lcd-setting[data-unbound] select { color:transparent; }
@@ -3035,6 +3062,35 @@
     .bat-time { transform:translate(var(--bt-shift, -17px), -29.5px); pointer-events:none; }
     :host([data-theme="technika"]) .bat-time { transform:translate(var(--bt-shift, -17px), 26.5px); }
     .bat-time[hidden] { display:none; }
+    /* 0.8.52 · UX: stale-data bar, one-time hint, first run, tap feedback, long press. */
+    .stale-bar rect { fill:#fff3d6; stroke:#e0a21e; stroke-width:1; }
+    .stale-bar text { fill:#7a5200; font:600 9.6px var(--lcd-font); }
+    :host([data-appearance="dark"]) .stale-bar rect { fill:#3a2c0c; stroke:#f2b632; }
+    :host([data-appearance="dark"]) .stale-bar text { fill:#ffd98a; }
+    .tap-hint { cursor:pointer; }
+    .tap-hint path { fill:#27311c; opacity:.92; }
+    .tap-hint text { fill:#fff; font:600 9.4px var(--lcd-font); }
+    .tap-hint .tap-hint-x { font-size:10px; opacity:.85; }
+    :host([data-appearance="dark"]) .tap-hint path { fill:#e9eee2; }
+    :host([data-appearance="dark"]) .tap-hint text { fill:#1c2316; }
+    :host([data-tap-hint]) [data-gauge="pv_power"] { filter:drop-shadow(0 0 4px #2fd45a); }
+    .first-run-veil { fill:#000; opacity:.28; }
+    .first-run-box { fill:#f6f8f3; stroke:#c3ccb0; }
+    .first-run-title { fill:#27311c; font:700 11.5px var(--lcd-font); }
+    .first-run-note { fill:#5b6650; font:500 8.6px var(--lcd-font); }
+    .first-run-btn { cursor:pointer; }
+    .first-run-btn rect { fill:#3e4c30; }
+    .first-run-btn text { fill:#fff; font:700 11px var(--lcd-font); }
+    :host([data-appearance="dark"]) .first-run-box { fill:#22282b; stroke:#4c5a3a; }
+    :host([data-appearance="dark"]) .first-run-title { fill:#e6ecd6; }
+    :host([data-appearance="dark"]) .first-run-note { fill:#a8b39a; }
+    :host([data-appearance="dark"]) .first-run-btn rect { fill:#c6d5ad; }
+    :host([data-appearance="dark"]) .first-run-btn text { fill:#1c2316; }
+    [data-gauge], [data-generator], [data-micro] { cursor:pointer; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+    [data-gauge]:active, [data-generator]:active, [data-micro]:active { filter:brightness(.9); }
+    .bp-cell { -webkit-touch-callout:none; }
+    .gen-dot { font-size:.9em; }
+    .gen-dot[data-on="true"] { fill:#2fbf6a; } .gen-dot[data-on="false"] { fill:#8a949c; }
     /* 0.8.47 · Air raid alert: neon outline and glow around the house (КЛАСіК, ТЕХНіКА); a halo and a siren in 3D. */
     .alarm-glow, .alarm3d { display:none; pointer-events:none; }
     :host([data-alarm]) .alarm-glow { display:inline; }
@@ -3209,7 +3265,8 @@
     .ap-footer .ap-about { display:grid; justify-items:end; gap:0; min-height:34px; padding:2px 6px; text-decoration:none; line-height:1.1; }
     .ap-about b { font-size:11px; letter-spacing:.5px; }
     .ap-about span { font-size:11px; color:var(--ap-muted); }
-    .ap-footer .ap-reset { width:30px; padding:0; font-size:17px; text-decoration:none; color:var(--ap-muted); }
+    .ap-footer .ap-reset { min-width:30px; padding:0 4px; font-size:17px; text-decoration:none; color:var(--ap-muted); white-space:nowrap; }
+    .ap-footer .ap-reset[data-armed] { font-size:12px; font-weight:700; color:#7a5200; background:#fff6dc; border:1.5px solid #e0a21e; border-radius:7px; }
     .ap-footer p { margin:0; font-size:12px; color:var(--ap-muted); }
     .ap-footer button {
       min-height:36px; padding:6px 8px; border:0; background:transparent; color:var(--ap-ink); font:inherit; font-size:13px;
@@ -3230,7 +3287,7 @@
     .ap-hint[data-show] { opacity:1; transform:none; }
     .ap-flags { display:flex; gap:4px; }
     .ap-footer .ap-flag {
-      display:grid; place-items:center; width:30px; height:24px; min-height:0; padding:0; border:1.5px solid transparent; border-radius:6px;
+      display:grid; place-items:center; width:40px; height:34px; min-height:0; padding:0; border:1.5px solid transparent; border-radius:7px;
       background:transparent; opacity:.55; text-decoration:none;
     }
     .ap-footer .ap-flag[aria-pressed="true"] { border-color:var(--ap-active); opacity:1; }
@@ -4009,7 +4066,7 @@
     dialog[data-tone="rose"]{background:#302327;color:#f1dce0;border-color:#98626b;width:min(520px,calc(100% - 22px))}
     dialog[data-tone="rose"] h2{color:#ffd8db}
     dialog[data-tone="rose"] button{background:#3d2a31;color:#f1dce0;border-color:#98626b}
-    dialog[data-tone="rose"] button[data-continue]{background:#f4abaf;color:#2d171c;border-color:#f4abaf}
+    dialog[data-tone="rose"] button[data-continue]{background:#f2b632;color:#241a00;border-color:#f2b632}
     dialog[data-tone="amber"]{background:#30291f;color:#f1e4cf;border-color:#a78955;width:min(440px,calc(100% - 22px))}
     dialog[data-tone="amber"] h2{color:#ffe0a4}
     dialog[data-tone="amber"] button:not(.amber){background:#382f24;color:#f1e4cf;border-color:#a78955}
@@ -6174,6 +6231,18 @@ ${gridStyles}
           ${generatorMarkup()}
           ${microMarkup()}
           <text class="card-name" x="202" y="42" text-anchor="middle" data-card-name></text>
+          <g class="stale-bar" data-stale hidden role="status"><rect x="97" y="35" width="210" height="16" rx="8"/><text x="202" y="46.5" text-anchor="middle" data-stale-text></text></g>
+          <g class="tap-hint" data-tap-hint hidden role="button" tabindex="0">
+            <path d="M110 52h180a5 5 0 0 1 5 5v12a5 5 0 0 1-5 5H110a5 5 0 0 1-5-5v-4l-6-4 6-4v-0a5 5 0 0 1 5-5z"/>
+            <text x="112" y="66" data-tap-hint-text></text><text class="tap-hint-x" x="285" y="66.5" text-anchor="middle">✕</text>
+          </g>
+          <g class="first-run" data-first-run hidden>
+            <rect class="first-run-veil" x="0" y="0" width="400" height="268"/>
+            <rect class="first-run-box" x="72" y="94" width="260" height="88" rx="10"/>
+            <text class="first-run-title" x="202" y="118" text-anchor="middle" data-first-title></text>
+            <g class="first-run-btn" data-first-btn role="button" tabindex="0"><rect x="112" y="128" width="180" height="26" rx="7"/><text x="202" y="145.5" text-anchor="middle" data-first-btn-text></text></g>
+            <text class="first-run-note" x="202" y="170" text-anchor="middle" data-first-note></text>
+          </g>
         </svg>
         <div class="bp" data-bp hidden>
           <div class="bp-dialog" data-bp-dialog role="dialog" hidden></div>
@@ -6239,7 +6308,15 @@ ${gridStyles}
         else if (button?.dataset.language) { storeLanguage(button.dataset.language); this.renderAppearance(); this.appearanceDialog.querySelector(`[data-language="${button.dataset.language}"]`)?.focus({ preventScroll:true }); }
         else if (button?.dataset.visualKey === "lcd_appearance" && button.dataset.visualValue === "auto") this.cycleAutoAppearance();
         else if (button?.dataset.visualKey) this.setVisualPreference(button.dataset.visualKey, button.dataset.visualValue);
-        else if (button?.dataset.visualReset !== undefined) this.resetVisualPreferences();
+        else if (button?.dataset.visualReset !== undefined) {
+          // 0.8.52 · The first tap only arms the reset; the second one (within 4 s) resets.
+          if (button.dataset.armed) { this.resetVisualPreferences(); return; }
+          button.dataset.armed = "1";
+          const plain = button.textContent;
+          button.textContent = this.t("↺ Again", "↺ Ще раз");
+          button.title = this.t("Tap again to reset the look", "Натисніть ще раз, щоб скинути оформлення");
+          setTimeout(() => { if (button.isConnected) { delete button.dataset.armed; button.textContent = plain; } }, 4000);
+        }
       });
       // Compact panel: a tap anywhere outside it (or on the «Т» button again) closes it.
       this.onOutsidePointer = event => {
@@ -6262,13 +6339,33 @@ ${gridStyles}
       this.microPower = select("[data-micro-power]");
       this.cardName = select("[data-card-name]");
       onActivate(this.generatorGroup, () => this.openDetails("generator_power"));
+      onLongPress(this.generatorGroup, () => this.openMoreInfo(this.mainEntity("generator_power")));
       onActivate(this.microGroup, () => this.openDetails("micro_power"));
+      onLongPress(this.microGroup, () => this.openMoreInfo(this.mainEntity("micro_power")));
+      // 0.8.52 · One-time hint, stale-data bar and the first-run invitation.
+      this.tapHint = select("[data-tap-hint]");
+      onActivate(this.tapHint, () => this.dismissTapHint());
+      this.staleBar = select("[data-stale]");
+      this.firstRun = select("[data-first-run]");
+      onActivate(select("[data-first-btn]"), () => {
+        // Opens the dashboard in edit mode; the pencil on this card opens its editor.
+        const url = new URL(location.href);
+        url.searchParams.set("edit", "1");
+        history.pushState(null, "", url);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail:{ replace:false } }));
+      });
       this.panel = select("[data-bp]");
       this.panelRow = select("[data-bp-row]");
       this.panelDialog = select("[data-bp-dialog]");
       this.panelRow.addEventListener("click", event => {
         const cell = event.target.closest("[data-bp-cell]");
         if (cell) this.panelTap(Number(cell.dataset.bpCell));
+      });
+      // 0.8.52 · Long press on a cell: Home Assistant's own window instead of changing the value.
+      onLongPress(this.panelRow, target => {
+        const cell = target?.closest?.("[data-bp-cell]");
+        const entity = cell ? panelCells(this.config)[Number(cell.dataset.bpCell)]?.entity : "";
+        if (entity) this.openMoreInfo(entity);
       });
       this.panelDialog.addEventListener("click", event => this.panelDialogClick(event));
       this.panelDialog.addEventListener("input", event => {
@@ -6309,6 +6406,8 @@ ${gridStyles}
       this.historyReset = select("[data-history-reset]");
       this.historyMonth.addEventListener("click", () => {
         this.historyMode = this.historyMode === "month" ? "day" : "month";
+        try { localStorage.setItem(chartRangeKey, this.historyMode); } catch { /* this page only */ }
+        prefSync.save();
         this.chartView = null;
         this.updateDetails();
         this.loadDetailsHistory();
@@ -6463,7 +6562,9 @@ ${gridStyles}
       this.wires = Object.fromEntries([...wireLayout.map(({ name }) => name), ...poleWireNames].map(name => [name, select(`[data-wire="${name}"]`)]));
       this.gauges = Object.fromEntries(gaugeLayout.map(({ key }) => {
         const element = select(`[data-gauge="${key}"]`);
-        onActivate(element, () => this.openDetails(key));
+        onActivate(element, () => { this.dismissTapHint(); this.openDetails(key); });
+        // 0.8.52 · Long press: Home Assistant's own window for the main entity of this gauge.
+        onLongPress(element, () => { this.dismissTapHint(); this.openMoreInfo(this.mainEntity(key)); });
         return [key, { element, value: element.querySelector(".value"), fill: element.querySelector(".fill"), gloss: element.querySelector(".fill-gloss"), maximum: element.querySelector("[data-scale]") }];
       }));
     }
@@ -6505,7 +6606,8 @@ ${gridStyles}
       const secondBattery = config.battery_soc_2 || measurementFields.some(({ key }) => config[`battery_2_${key}`]);
       // Two battery icons only when a second battery is really bound, whatever the inverter size.
       this.screen.dataset.battery = this.inverterCount === 1 && secondBattery ? "dual" : "single";
-      const parallelId = typeof config.parallel_id === "string" ? config.parallel_id.trim().slice(0, 6) : "";
+      // 0.8.52 · The parallel mark («M01») only when there really are several inverters.
+      const parallelId = this.inverterCount > 1 && typeof config.parallel_id === "string" ? config.parallel_id.trim().slice(0, 6) : "";
       this.parallelLabel.textContent = parallelId;
       this.statusLabel.setAttribute("y", parallelId ? "156" : "148");
       for (const { maximum, fill } of Object.values(this.gauges)) {
@@ -6903,9 +7005,14 @@ ${gridStyles}
         this.clockFormatter = dateFormatter("en-US", options, zone);
       }
       const parts = Object.fromEntries(this.clockFormatter.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-      this.clock.textContent = `${parts.month}/${parts.day}/${parts.year}  ${parts.hour}:${parts.minute}:${parts.second}`;
+      // 0.8.52 · КЛАСіК keeps the original Deye date; ТЕХНіКА and 3D follow Home Assistant's date order (or the card language).
+      const order = this.dataset.theme === "technika" ? (({ DMY:"DMY", MDY:"MDY", YMD:"YMD" })[this.hassData?.locale?.date_format] ?? (preferEnglish(this.config) ? "MDY" : "DMY")) : "classic";
+      const date = order === "DMY" ? `${parts.day}.${parts.month}.${parts.year}` : order === "YMD" ? `${parts.year}-${parts.month}-${parts.day}`
+        : `${parts.month}/${parts.day}/${parts.year}`;
+      this.clock.textContent = `${date}  ${parts.hour}:${parts.minute}:${parts.second}`;
       this.weekday.textContent = this.t(parts.weekday, weekdays[parts.weekday]);
       this.weekday.setAttribute("lang", this.t("en", "uk"));
+      if (this.hassData && (!this.staleChecked || Date.now() - this.staleChecked > 15000)) { this.staleChecked = Date.now(); this.updateStale(); }
     }
 
     openDetails(key) {
@@ -6917,7 +7024,10 @@ ${gridStyles}
       this.detailsHtml = "";
       this.detailsSplit = false;
       this.detailsData = null;
-      this.historyMode = "day";
+      // 0.8.52 · The window opens on the last chosen chart (24 h or month).
+      let range = "day";
+      try { range = localStorage.getItem(chartRangeKey) === "month" ? "month" : "day"; } catch { range = "day"; }
+      this.historyMode = range;
       this.chartView = null;
       this.detailsScreen.dataset.source = gauge.source;
       this.screen.setAttribute("hidden", "");
@@ -6999,7 +7109,8 @@ ${gridStyles}
     renderDetailsHistory() {
       if (!this.detailsData || !this.detailsKey) return;
       const { series, start, end, zone, missing, duplicate } = this.detailsData;
-      const empty = this.t("No power records in the last 24 hours.", "Немає записів потужності за останні 24 години.");
+      const empty = this.t("No history yet. Check that the entity is recorded in Home Assistant (Recorder), or wait for the first hour of data.",
+        "Історії ще немає. Перевірте, що сутність записується в HA («Записувач»), або зачекайте першу годину даних.");
       const choose = this.t("Select a power sensor in the card editor.", "Виберіть датчик потужності в редакторі картки.");
       const plot = points => points.some(point => point.value !== null)
         ? historyPlot(points, start, end, zone, preferEnglish(this.config), this.chartView) : "";
@@ -7685,7 +7796,10 @@ ${gridStyles}
       this.viewOnlyLabel.hidden = this.canEditSettings() || !page.fields.size;
       this.readOnlyMenuLabel.hidden = !readOnlyMenu || !page.fields.size;
       // Unlinked items are marked on the fields themselves, so the card keeps its height.
-      this.noSettingsLabel.hidden = true;
+      // 0.8.52 · …and the administrator gets one line explaining the «?».
+      const unboundHere = this.canEditSettings() && Boolean(this.shadowRoot.querySelector(".settings [data-unbound]"));
+      this.noSettingsLabel.textContent = this.t("? — not linked · card editor → «Inverter menu»", "? — не прив’язано · редактор картки → «Меню інвертора»");
+      this.noSettingsLabel.hidden = !unboundHere;
       this.settingsApply.disabled = !dirty || blocked || this.savingSettings;
       const message = this.settingsNotice || (this.savingSettings ? this.t("Sending changes…", "Надсилаю зміни…") : waiting
         ? this.t("Waiting for the Home Assistant state…", "Очікую оновлення стану в Home Assistant…") : expired
@@ -8171,6 +8285,80 @@ ${gridStyles}
       this.renderPanelDialog();
     }
 
+    openMoreInfo(entityId) {
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail:{ entityId }, bubbles:true, composed:true }));
+    }
+
+    mainEntity(key) {
+      const states = this.hassData?.states ?? {};
+      for (const index of installedInverters(this.config)) {
+        const id = this.config?.[inverterField(index, key)];
+        if (typeof id === "string" && states[id]) return id;
+      }
+      return "";
+    }
+
+    dismissTapHint() {
+      if (!this.tapHint || this.tapHint.hasAttribute("hidden")) return;
+      this.tapHint.setAttribute("hidden", "");
+      delete this.dataset.tapHint;
+      try { localStorage.setItem(hintKey, "1"); } catch { /* this page only */ }
+      prefSync.save();
+    }
+
+    // 0.8.52 · How fresh the inverter data is: the newest report among the main power entities.
+    updateStale() {
+      if (!this.staleBar) return;
+      const states = this.hassData?.states ?? {};
+      const ids = installedInverters(this.config ?? {}).flatMap(index =>
+        ["pv_power", "grid_power", "battery_power", "load_power", "battery_soc"].map(key => this.config?.[inverterField(index, key)]))
+        .filter(id => typeof id === "string" && states[id]);
+      let text = "";
+      if (ids.length && !this.editorPreview) {
+        const live = ids.filter(id => !["unavailable", "unknown"].includes(String(states[id].state).toLowerCase()));
+        if (!live.length) text = this.t("⚠ Inverter unavailable", "⚠ Інвертор недоступний");
+        else {
+          const newest = Math.max(...live.map(id => Date.parse(states[id].last_reported ?? states[id].last_updated ?? states[id].last_changed ?? "") || 0));
+          const minutes = newest ? Math.floor((Date.now() - newest) / 60000) : 0;
+          if (minutes >= staleMinutes) {
+            const age = minutes >= 120 ? this.t(`${Math.floor(minutes / 60)} h`, `${Math.floor(minutes / 60)} год`) : this.t(`${minutes} min`, `${minutes} хв`);
+            text = this.t(`⚠ No new inverter data for ${age}`, `⚠ Немає нових даних від інвертора ${age}`);
+          }
+        }
+      }
+      this.staleBar.toggleAttribute("hidden", !text);
+      if (text) this.staleBar.querySelector("[data-stale-text]").textContent = text;
+    }
+
+    // 0.8.52 · Nothing linked yet: one clear way to start instead of empty gauges.
+    updateFirstRun() {
+      if (!this.firstRun) return;
+      const linked = ["pv_power", "grid_power", "battery_power", "load_power", "battery_soc"].some(key => hasEditorBinding(this.config?.[key]));
+      const show = !linked && !this.editorPreview && Boolean(this.hassData);
+      this.firstRun.toggleAttribute("hidden", !show);
+      if (!show) return;
+      const admin = this.hassData?.user?.is_admin === true;
+      this.firstRun.querySelector("[data-first-title]").textContent = this.t("The card is not set up yet", "Картку ще не налаштовано");
+      this.firstRun.querySelector("[data-first-btn]").toggleAttribute("hidden", !admin);
+      this.firstRun.querySelector("[data-first-btn-text]").textContent = this.t("Set up the card →", "Налаштувати картку →");
+      this.firstRun.querySelector("[data-first-note]").textContent = admin
+        ? this.t("Edit mode → ✏ on this card → «Auto»", "Режим редагування → ✏ на картці → «Авто»")
+        : this.t("Ask a Home Assistant administrator to set it up", "Попросіть адміністратора HA налаштувати її");
+      this.firstRun.querySelector("[data-first-note]").setAttribute("y", admin ? "170" : "146");
+    }
+
+    updateTapHint() {
+      if (!this.tapHint) return;
+      let seen = false;
+      try { seen = localStorage.getItem(hintKey) === "1"; } catch { seen = true; }
+      const linked = hasEditorBinding(this.config?.pv_power);
+      const show = !seen && linked && !this.editorPreview && Boolean(this.hassData);
+      this.tapHint.toggleAttribute("hidden", !show);
+      this.toggleAttribute("data-tap-hint", show);
+      if (show) this.tapHint.querySelector("[data-tap-hint-text]").textContent = this.t("Tap a gauge for details and history", "Торкніться шкали — деталі та історія");
+    }
+
     panelTap(index) {
       const cell = panelCells(this.config)[index];
       if (!cell) return;
@@ -8365,6 +8553,10 @@ ${gridStyles}
       this.updateCharge(states);
       this.updateBatteryTime(states, battery);
       this.updatePanel();
+      this.toggleAttribute("data-admin", this.hassData?.user?.is_admin === true);
+      this.updateFirstRun();
+      this.updateTapHint();
+      if (this.hassData && (!this.staleChecked || Date.now() - this.staleChecked > 15000)) { this.staleChecked = Date.now(); this.updateStale(); }
       // 0.8.47 · Air raid alert (Workshop option).
       const alarm = (this.dataset.workshop || "").split(" ").includes("air-raid") ? alarmLevel(this.config, states) : "";
       if (alarm) this.dataset.alarm = alarm; else delete this.dataset.alarm;
@@ -8393,13 +8585,34 @@ ${gridStyles}
       const genActive = genSignal || (genPower !== null && genPower >= generatorShowWatts);
       // Shown by the power alone, the label says the signal is off (as the inverter would).
       this.generatorSignal ??= this.screen.querySelector("[data-generator-signal]");
+      this.generatorSignalHead ??= this.generatorSignal?.previousElementSibling;
       if (this.generatorSignal) {
-        const text = genSignal || this.editorPreview ? pair("on", "увімк.") : pair("off", "вимк.");
+        const on = genSignal || this.editorPreview;
+        // 0.8.52 · ТЕХНіКА and 3D: «● GEN / сигнал є»; КЛАСіК keeps the original «Сигнал / увімк.».
+        const modern = this.dataset.theme === "technika";
+        const text = modern ? (on ? pair("signal on", "сигнал є") : pair("no signal", "немає сигн.")) : on ? pair("on", "увімк.") : pair("off", "вимк.");
         if (this.generatorSignal.dataset.ukText !== text.uk) {
           this.generatorSignal.dataset.ukText = text.uk;
           this.generatorSignal.dataset.enText = text.en;
           this.generatorSignal.textContent = preferEnglish(this.config) ? text.en : text.uk;
         }
+        const head = this.generatorSignalHead;
+        const headKey = `${modern}|${on}|${preferEnglish(this.config)}`;
+        if (head && head.dataset.genHead !== headKey) {
+          head.dataset.genHead = headKey;
+          if (modern) {
+            head.removeAttribute("data-uk-text"); head.removeAttribute("data-en-text");
+            head.innerHTML = `<tspan class="gen-dot" data-on="${on}">●</tspan> GEN`;
+          } else {
+            head.dataset.ukText = "Сигнал"; head.dataset.enText = "Signal";
+            head.textContent = preferEnglish(this.config) ? "Signal" : "Сигнал";
+          }
+        }
+      }
+      const unitText = this.dataset.theme === "technika" ? this.t("kW", "кВт") : "KW";
+      if (this.unitText !== unitText) {
+        this.unitText = unitText;
+        for (const unit of this.screen.querySelectorAll("text.unit")) unit.textContent = unitText;
       }
       // The editor preview always shows the generator, so it can be set up before it ever runs.
       this.generatorGroup.toggleAttribute("hidden", !genActive && !this.editorPreview);
