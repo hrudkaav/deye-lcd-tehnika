@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.52";
+  const version = "Alpha 0.8.53";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -42,7 +42,7 @@
   ];
   const workshopKey = "deye-lcd-tehnika:workshop";
   // 0.8.45 · Button panel: up to 5 cells of any entity, drawn by its kind; every change asks first.
-  const panelCellsMax = 5;
+  const panelCellsMax = 10; // 0.8.53 · two rows of up to 5
   const panelOpenKey = "deye-lcd-tehnika:panel-open";
   // 0.8.52 · One-time «tap a gauge» hint and the remembered chart range (24 h / month).
   const hintKey = "deye-lcd-tehnika:hint-tap";
@@ -115,7 +115,7 @@
   const prefsEvent = "deye-lcd-tehnika-prefs";
   const prefSync = {
     key:"deye_lcd_tehnika", conn:null, loading:null, ready:false, timer:0,
-    synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name === hintKey
+    synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name === hintKey || name === statsPeriodKey
       || name === chartRangeKey || name.startsWith(appearancePrefix + "v3:"); },
     snapshot() {
       const out = {};
@@ -1645,6 +1645,7 @@
       gridTile("power", "Power", "Потужність", "kw", "sum", "grid_power", { main:true }),
       gridTile("voltage", "Voltage", "Напруга", "v", "avgOn", "grid_voltage", { fromSub:true }),
       gridTile("today", "Imported today", "Спожито за добу", "kwh", "sum", "grid_energy_today"),
+      gridTile("export", "Exported today", "Віддано за добу", "kwh", "sum", "grid_export_today"),
       gridTile("current", "Current", "Струм", "a", "sum", "grid_current", { fromSub:true }),
       gridTile("status", "Grid", "Мережа", "none", "status", "grid_connected", { dom:"binary_sensor" }),
     ] },
@@ -3062,6 +3063,64 @@
     .bat-time { transform:translate(var(--bt-shift, -17px), -29.5px); pointer-events:none; }
     :host([data-theme="technika"]) .bat-time { transform:translate(var(--bt-shift, -17px), 26.5px); }
     .bat-time[hidden] { display:none; }
+    /* 0.8.53 · «Statistics»: header button and the window (ТЕХНіКА style, smooth filled charts). */
+    .stats-btn { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .stats-btn .stats-ring { fill:none; stroke:#171b1b; stroke-width:1.8; }
+    .stats-btn .stats-sign { fill:#171b1b; font:800 12.5px var(--lcd-font); }
+    :host([data-appearance="dark"]) .stats-btn .stats-ring { stroke:var(--dark-display-ink); }
+    :host([data-appearance="dark"]) .stats-btn .stats-sign { fill:var(--dark-display-ink); }
+    .stats-btn:active { filter:brightness(.85); }
+    :host([data-editor-preview]) .stats-btn { visibility:hidden; }
+    .stats-screen { --st-bg:#e9eee3; --st-face:#f8fbf4; --st-edge:#b9c6a8; --st-ink:#233019; --st-muted:#5e6b52; --st-accent:#3f8f2a;
+      --st-pv:#d9a514; --st-load:#3f9a39; --st-imp:#e0703a; --st-cost:#c8582a; --st-save:#2f8f3a; --st-sell:#b88700;
+      min-height:256px; box-sizing:border-box; border-radius:6px; overflow:hidden; background:var(--st-bg); color:var(--st-ink);
+      font:400 14px/1.3 var(--lcd-font); padding:0 0 8px; container-type:inline-size; }
+    :host([data-appearance="dark"]) .stats-screen { --st-bg:#171b14; --st-face:#232a1d; --st-edge:#4c5a3a; --st-ink:#e6ecd6; --st-muted:#9aa58a;
+      --st-accent:#8fe07a; --st-pv:#f2c94c; --st-load:#8fe07a; --st-imp:#ff8a5b; --st-cost:#ff9a6b; --st-save:#8fe07a; --st-sell:#f2c94c; }
+    :host([data-palette="graphite"]) .stats-screen { --st-bg:#e6e9eb; --st-face:#f7f9fa; --st-edge:#b9c3c8; }
+    :host([data-palette="graphite"][data-appearance="dark"]) .stats-screen { --st-bg:#16191b; --st-face:#22272a; --st-edge:#4a555c; }
+    :host([data-palette="ice"]) .stats-screen { --st-bg:#e3eaf0; --st-face:#f6fafc; --st-edge:#a9bccb; }
+    :host([data-palette="ice"][data-appearance="dark"]) .stats-screen { --st-bg:#141c24; --st-face:#1f2a35; --st-edge:#3f5568; }
+    .st-head { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 10px; border-bottom:1.5px solid var(--st-edge); }
+    .st-head .details-back { border-color:var(--st-edge); background:var(--st-face); color:var(--st-ink); }
+    .st-head h2 { margin:0; font-size:clamp(16px,4.7cqi,22px); font-weight:700; flex:1; }
+    .st-head h2:focus { outline:0; }
+    .st-head em { font-style:normal; font-size:12px; color:var(--st-muted); text-align:right; }
+    .st-periods { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:8px 10px; padding:3px; border-radius:10px; background:var(--st-face); border:1px solid var(--st-edge); }
+    .st-periods button { min-height:32px; border:0; border-radius:8px; background:transparent; color:var(--st-muted); font:700 13px var(--lcd-font); cursor:pointer; }
+    .st-periods button[aria-selected="true"] { background:var(--st-bg); color:var(--st-ink); box-shadow:0 0 0 1.5px #2fd45a, 0 0 8px rgba(47,212,90,.45); }
+    .st-body { display:grid; gap:8px; padding:0 10px; }
+    .st-tiles { display:grid; grid-template-columns:repeat(var(--n,3),minmax(0,1fr)); gap:6px; }
+    .st-tile { display:grid; gap:2px; text-align:center; padding:8px 4px; border-radius:9px; background:var(--st-face); border:1.5px solid var(--st-edge); }
+    .st-tile span { font-size:12px; color:var(--st-muted); }
+    .st-tile b { font-size:clamp(17px,5.4cqi,24px); font-weight:800; }
+    .st-tile small { font-size:11px; color:var(--st-muted); }
+    .st-tile[data-tone="cost"] b { color:var(--st-cost); } .st-tile[data-tone="save"] b { color:var(--st-save); } .st-tile[data-tone="sell"] b { color:var(--st-sell); }
+    .st-total { display:flex; justify-content:space-between; align-items:center; padding:7px 10px; border-radius:9px; background:var(--st-face); border:1.5px solid color-mix(in srgb, var(--st-save) 45%, var(--st-edge)); }
+    .st-total span { font-size:13px; } .st-total b { font-size:clamp(16px,4.8cqi,21px); font-weight:800; color:var(--st-save); } .st-total b[data-sign="minus"] { color:var(--st-cost); }
+    .st-chart { padding:8px; border-radius:9px; background:var(--st-face); border:1.5px solid var(--st-edge); }
+    .st-chart svg { display:block; width:100%; height:auto; aspect-ratio:320/122; overflow:visible; }
+    .st-legend { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:12px; margin-bottom:4px; }
+    .st-legend span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; background:var(--k); }
+    .st-legend [data-k="pv"] { --k:var(--st-pv); } .st-legend [data-k="load"] { --k:var(--st-load); } .st-legend [data-k="imp"] { --k:var(--st-imp); }
+    .st-legend em { margin-left:auto; font-style:normal; color:var(--st-muted); font-size:11px; }
+    .st-line { fill:none; stroke-width:2.2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+    .st-line[data-k="pv"] { stroke:var(--st-pv); } .st-line[data-k="load"] { stroke:var(--st-load); } .st-line[data-k="imp"] { stroke:var(--st-imp); stroke-width:1.8; }
+    .st-stop-pv { stop-color:var(--st-pv); } .st-stop-load { stop-color:var(--st-load); } .st-stop-imp { stop-color:var(--st-imp); }
+    .st-grid { stroke:var(--st-edge); stroke-width:.6; stroke-dasharray:2 3; vector-effect:non-scaling-stroke; }
+    .st-tick { fill:var(--st-muted); font:7.5px var(--lcd-font); }
+    .st-list { display:grid; gap:5px; padding:8px 10px; border-radius:9px; background:var(--st-face); border:1.5px solid var(--st-edge); }
+    .st-list > div { display:flex; justify-content:space-between; gap:8px; font-size:13px; } .st-list > div span { color:var(--st-muted); }
+    .st-list b[data-tone="pv"] { color:var(--st-pv); } .st-list b[data-tone="cost"] { color:var(--st-cost); }
+    .st-h { margin:0 0 2px; font-weight:700; font-size:13px; }
+    .st-bar { display:block; height:8px; border-radius:4px; background:color-mix(in srgb, var(--st-edge) 60%, transparent); overflow:hidden; margin-top:4px; }
+    .st-bar i { display:block; height:100%; border-radius:4px; background:var(--st-save); }
+    .st-list small { font-size:11.5px; color:var(--st-muted); }
+    .st-note, .st-warn, .st-foot { margin:0; font-size:12.5px; line-height:1.4; color:var(--st-muted); }
+    .st-note { padding:12px; border-radius:9px; background:var(--st-face); border:1px dashed var(--st-edge); text-align:center; }
+    .st-warn { padding:6px 10px; border-radius:8px; border:1.5px solid #e0a21e; color:#8a5c00; background:#fff6dc; }
+    :host([data-appearance="dark"]) .st-warn { background:#3a2c0c; color:#ffd98a; }
+    .st-foot { text-align:center; font-size:11px; }
     /* 0.8.52 · UX: stale-data bar, one-time hint, first run, tap feedback, long press. */
     .stale-bar rect { fill:#fff3d6; stroke:#e0a21e; stroke-width:1; }
     .stale-bar text { fill:#7a5200; font:600 9.6px var(--lcd-font); }
@@ -3722,6 +3781,7 @@
         // BAT1/BAT2 editor fields are temporarily hidden; existing bindings remain intact.
       }
       if (source === "grid") settings.push(entity(inverterField(index, "grid_energy_today"), t("Imported from the grid today", "Спожито з мережі за добу")),
+        entity(inverterField(index, "grid_export_today"), t("Exported to the grid today", "Віддано в мережу за добу")),
         entity(inverterField(index, "grid_connected"), t("Grid connection", "Стан мережі"), "binary_sensor"));
       if (invert) settings.push(bool(inverterField(index, invert), source === "grid"
         ? t("Negative grid reading means import", "Від’ємний показ мережі означає імпорт")
@@ -3830,6 +3890,59 @@
 
   const editorLeaves = (field) => field.schema ? field.schema.flatMap(editorLeaves) : [field];
   const hasEditorBinding = (value) => typeof value === "string" && Boolean(value.trim());
+  // 0.8.53 · «Statistics»: energy from Home Assistant's long-term statistics (kept by the server even when
+  // the card is closed) and money by the chosen price: fixed, day/night, РДН (hourly), a price entity or HA «Energy».
+  const statsPeriodKey = "deye-lcd-tehnika:stats-period";
+  const statsRdnStatistic = "rdn_tehnika:price_uah_kwh";
+  function findRdnPriceSources(states) {
+    return Object.entries(states ?? {}).filter(([id, state]) => {
+      const a = state?.attributes ?? {};
+      return id.startsWith("sensor.") && a.integration === "rdn_tehnika" && !a.source_kind
+        && (a.trade_zone === undefined || a.trade_zone === "10Y1001C--000182");
+    }).map(([id]) => id);
+  }
+  function tzParts(ms, tz) {
+    const parts = {};
+    for (const p of new Intl.DateTimeFormat("en-GB", { timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit",
+      minute:"2-digit", hourCycle:"h23", weekday:"short" }).formatToParts(new Date(ms))) parts[p.type] = p.value;
+    return { y:Number(parts.year), m:Number(parts.month), d:Number(parts.day), h:Number(parts.hour) % 24, min:Number(parts.minute),
+      wd:["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday) };
+  }
+  // Midnight of a local calendar date in the given time zone, as a UTC moment.
+  function tzMidnight(y, m, d, tz) {
+    const target = Date.UTC(y, m - 1, d);
+    let guess = target;
+    for (let i = 0; i < 3; i++) {
+      const p = tzParts(guess, tz);
+      guess = target - (Date.UTC(p.y, p.m - 1, p.d, p.h, p.min) - guess);
+    }
+    return guess;
+  }
+  function statsRange(period, now, tz) {
+    const p = tzParts(now, tz);
+    let y = p.y, m = p.m, d = p.d;
+    if (period === "week") { const back = new Date(Date.UTC(y, m - 1, d - p.wd)); y = back.getUTCFullYear(); m = back.getUTCMonth() + 1; d = back.getUTCDate(); }
+    if (period === "month") d = 1;
+    if (period === "year") { m = 1; d = 1; }
+    const slots = period === "day" ? 24 : period === "week" ? 7 : period === "year" ? 12 : new Date(Date.UTC(p.y, p.m, 0)).getUTCDate();
+    return { start:tzMidnight(y, m, d, tz), end:now, slots, bucket:period === "day" ? "hour" : period === "year" ? "month" : "day" };
+  }
+  const statStart = (row) => typeof row?.start === "number" ? row.start : Date.parse(row?.start ?? "");
+  // A smooth line through the points (Catmull-Rom → Bézier); the area closes on the baseline.
+  function smoothPath(points, baseline) {
+    if (!points.length) return { line:"", area:"" };
+    if (points.length === 1) points = [points[0], [points[0][0] + 0.01, points[0][1]]];
+    let line = `M${points[0][0].toFixed(1)} ${points[0][1].toFixed(1)}`;
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[i - 1] ?? points[i], p1 = points[i], p2 = points[i + 1], p3 = points[i + 2] ?? p2;
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      c1[1] = Math.min(baseline, c1[1]); c2[1] = Math.min(baseline, c2[1]);
+      line += `C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    }
+    const last = points.at(-1), first = points[0];
+    return { line, area:`${line}L${last[0].toFixed(1)} ${baseline}L${first[0].toFixed(1)} ${baseline}Z` };
+  }
   const editorDevices = (hass) => hass?.devices ?? {};
   const editorEntities = (hass) => hass?.entities ?? {};
   const editorDeviceName = (device) => device?.name_by_user || device?.name || device?.model || device?.id || "";
@@ -4575,6 +4688,7 @@ ${gridStyles}
             <div class="gn-row"><span>${escapeHtml(t("Battery power ×2", "Потужність АКБ ×2"))}</span><small>${escapeHtml(t("if only BAT1 is seen", "якщо видно лише BAT1"))}</small>
               <button type="button" class="gn-switch" role="switch" data-gen="x2:toggle" aria-checked="${config.battery_power_x2 === true}" aria-label="${escapeHtml(t("Battery power ×2", "Потужність АКБ ×2"))}"></button></div>
           </section>
+          ${this.statsSettingsHtml(config, tile, help)}
           <section class="gn-block" aria-label="${escapeHtml(t("Card", "Картка"))}">
             <div class="gn-title">${escapeHtml(t("CARD", "КАРТКА"))}</div>
             <p class="gn-label">${escapeHtml(t("Card name (up to 16 characters)", "Назва картки (до 16 символів)"))}</p>
@@ -4585,6 +4699,44 @@ ${gridStyles}
           </section>
         </div>
       </div>`;
+    }
+
+    // 0.8.53 · «Statistics & money» settings in «General».
+    statsSettingsHtml(config, tile, help) {
+      const t = this.t.bind(this), states = this.hassData?.states ?? {};
+      const tariff = ["fixed", "zones", "rdn", "entity", "energy"].includes(config.stats_tariff) ? config.stats_tariff : "fixed";
+      const sell = ["none", "fixed", "rdn"].includes(config.stats_sell) ? config.stats_sell : "none";
+      const field = (key, label, placeholder, unit) => `<div class="gn-row"><label for="gst-${key}">${escapeHtml(label)}</label>
+        <input id="gst-${key}" type="text" inputmode="decimal" data-gen-stat="${key}" value="${escapeHtml(String(config[key] ?? "").replace(".", ","))}" placeholder="${escapeHtml(placeholder)}" style="max-width:96px">${unit ? `<small>${escapeHtml(unit)}</small>` : ""}</div>`;
+      const select = (key, label, ids, empty) => `<div class="gn-row"><label for="gst-${key}">${escapeHtml(label)}</label><select id="gst-${key}" data-gen-stat="${key}">
+        <option value="">${escapeHtml(empty)}</option>${ids.map(id => `<option value="${escapeHtml(id)}"${config[key] === id ? " selected" : ""}>${escapeHtml(states[id]?.attributes?.friendly_name ?? id)}</option>`).join("")}</select></div>`;
+      const rdn = findRdnPriceSources(states);
+      const priceEntities = Object.keys(states).filter(id => /^(sensor|input_number|number)\./.test(id) && /\/(k|м|m)?(wh|вт)/i.test(String(states[id]?.attributes?.unit_of_measurement ?? "")));
+      const uahUnit = t("₴/kWh", "₴/кВт·год");
+      let details = "";
+      if (tariff === "fixed") details = field("stats_price", t("Price", "Ціна"), "4,32", uahUnit);
+      if (tariff === "zones") details = field("stats_price", t("Day price", "Ціна вдень"), "4,32", uahUnit) + field("stats_night_price", t("Night price", "Ціна вночі"), "2,16", uahUnit)
+        + field("stats_night_from", t("Night from", "Ніч з"), "23", t("h", "год")) + field("stats_night_to", t("Night until", "Ніч до"), "7", t("h", "год"));
+      if (tariff === "rdn") details = (rdn.length ? select("stats_rdn_entity", t("РДН sensor", "Сенсор РДН"), rdn, t("found automatically", "знайти автоматично"))
+        : `<p class="gn-note">${escapeHtml(t("The «РДН · ТЕХНіКА» price sensor was not found.", "Ціновий сенсор «РДН · ТЕХНіКА» не знайдено."))}</p>`)
+        + field("stats_markup", t("Add-on", "Надбавка"), "0", uahUnit)
+        + `<p class="gn-note">${escapeHtml(t("Market price without VAT, transmission and distribution; the add-on is yours to set. Week, month and year by РДН need its price archive.",
+          "Ринкова ціна без ПДВ, передачі й розподілу; надбавку задаєте ви. Тиждень, місяць і рік за РДН — коли РДН зберігатиме архів цін."))}</p>`;
+      if (tariff === "entity") details = select("stats_price_entity", t("Price entity", "Сутність ціни"), priceEntities, t("choose…", "виберіть…"));
+      if (tariff === "energy") details = `<p class="gn-note">${escapeHtml(t("The grid price from «Settings → Dashboards → Energy» is used.", "Береться ціна мережі з «Налаштування → Панелі → Енергія»."))}</p>`;
+      return `<section class="gn-block" aria-label="${escapeHtml(t("Statistics", "Статистика"))}">
+        <div class="gn-title">${escapeHtml(t("STATISTICS & MONEY", "СТАТИСТИКА Й ГРОШІ"))}${help("stats", t(
+          "The ₴ button in the card header opens the statistics. Energy comes from «Today» of solar, load and grid (import and export) in the gauge windows; money = energy × your price.",
+          "Кнопка ₴ у шапці картки відкриває статистику. Енергія — з «Сьогодні» сонця, навантаження й мережі (купівля та продаж) у вікнах шкал; гроші = енергія × ваша ціна."))}
+        <p class="gn-label">${escapeHtml(t("Purchase price", "Ціна купівлі"))}</p>
+        <div class="gn-tiles" style="--n:5">${tile("tariff", "fixed", "₴", t("fixed", "фіксована"), tariff === "fixed")}${tile("tariff", "zones", "☀☾", t("day/night", "день/ніч"), tariff === "zones")}${tile("tariff", "rdn", "РДН", t("hourly", "погодинно"), tariff === "rdn")}${tile("tariff", "entity", "◉", t("entity", "сутність"), tariff === "entity")}${tile("tariff", "energy", "HA", t("«Energy»", "«Енергія»"), tariff === "energy")}</div>
+        ${details}
+        <p class="gn-label">${escapeHtml(t("Selling to the grid", "Продаж у мережу"))}</p>
+        <div class="gn-tiles" style="--n:3">${tile("sell", "none", "—", t("none", "немає"), sell === "none")}${tile("sell", "fixed", "₴", t("fixed", "фіксована"), sell === "fixed")}${tile("sell", "rdn", "РДН", t("hourly", "погодинно"), sell === "rdn")}</div>
+        ${sell === "fixed" ? field("stats_sell_price", t("Sale price", "Ціна продажу"), "0", uahUnit) : ""}
+        ${inverterCount(config) > 1 ? `<div class="gn-row"><span>${escapeHtml(t("Shared grid meter", "Спільний лічильник мережі"))}</span><small>${escapeHtml(t("grid from inverter 1 only", "мережа лише з інвертора 1"))}</small>
+          <button type="button" class="gn-switch" role="switch" data-gen="statshared:toggle" aria-checked="${config.stats_grid_shared === true}" aria-label="${escapeHtml(t("Shared grid meter", "Спільний лічильник мережі"))}"></button></div>` : ""}
+      </section>`;
     }
 
     // 0.8.47 · «Air raid alert»: one red-neon button that opens three tiles side by side, each with its own entity.
@@ -4708,7 +4860,8 @@ ${gridStyles}
       };
       const plus = cells.length < panelCellsMax
         ? `<button type="button" class="pn-cell pn-add" data-pn="add" aria-pressed="${this.panelPicking?.mode === "add"}" aria-label="${escapeHtml(t("Add a cell", "Додати клітинку"))}"><b>+</b></button>` : "";
-      const columns = cells.length + (plus ? 1 : 0);
+      const total = cells.length + (plus ? 1 : 0);
+      const columns = total <= 5 ? total : Math.ceil(total / 2);
       let sheet = "";
       if (this.panelPicking) {
         const title = this.panelPicking.mode === "add" ? t(`New cell ${cells.length + 1}`, `Нова клітинка ${cells.length + 1}`) : t(`Cell ${this.panelPicking.index + 1} · another entity`, `Клітинка ${this.panelPicking.index + 1} · інша сутність`);
@@ -4815,6 +4968,9 @@ ${gridStyles}
       else if (key === "topology") next.battery_topology = value === "separate" ? "separate" : "shared";
       else if (key === "x2") next.battery_power_x2 = this.config.battery_power_x2 !== true;
       else if (key === "lang") next.language = value === "en" ? "en" : "uk";
+      else if (key === "tariff") next.stats_tariff = value;
+      else if (key === "sell") next.stats_sell = value;
+      else if (key === "statshared") next.stats_grid_shared = this.config.stats_grid_shared !== true;
       else return true;
       this.commit(next);
       this.layout.querySelector(`[data-gen="${CSS.escape(args.gen)}"]`)?.focus({ preventScroll:true });
@@ -5180,6 +5336,7 @@ ${gridStyles}
         pv_power:["pv power", "solar power"], pv_energy_today:["today production", "daily production", "pv energy today", "today pv"],
         pv_energy_total:["total production", "total pv", "pv energy total"], grid_power:["grid power", "external ct power"],
         grid_energy_today:["today energy import", "daily energy bought", "today energy bought", "grid import today", "today grid import", "daily grid import"],
+        grid_export_today:["today energy export", "daily energy sold", "today energy sold", "grid export today", "today grid export", "daily grid export"],
         grid_connected:["grid", "grid connected", "grid connection"], battery_soc:["battery", "battery soc", "state of charge"],
         battery_temperature:["battery temperature"], load_energy_today:["today load consumption", "daily load consumption", "load today"],
         generator_signal_state:["generator signal", "gen signal", "generator relay", "gen relay", "generator on", "generator"],
@@ -5266,6 +5423,7 @@ ${gridStyles}
         grid_voltage:t("Grid voltage, V. On 3 phases it can be skipped — the tile averages L1–L3.", "Напруга мережі, V. На 3ф можна пропустити — кубик порахує середнє з L1–L3."),
         grid_current:t("Grid current, A. On 3 phases it can be skipped — the tile averages the phases.", "Струм мережі, A. На 3ф можна пропустити — кубик візьме середнє з фаз."),
         grid_energy_today:t("Energy taken from the grid today, kWh («Today Energy Import», «Daily Energy Bought»).", "Енергія, спожита з мережі за сьогодні, kWh («Today Energy Import», «Daily Energy Bought»)."),
+        grid_export_today:t("Energy sent to the grid today, kWh («Today Energy Export», «Daily Energy Sold»). Used by «Statistics».", "Енергія, віддана в мережу за сьогодні, kWh («Today Energy Export», «Daily Energy Sold»). Потрібна для «Статистики»."),
         grid_connected:t("Binary sensor «Grid» (on / off). In parallel every inverter has its own: grid on one only shows ⚠.", "Двійковий сенсор «Grid» (on / off). У паралелі в кожного інвертора свій: мережа лише на одному — кубик покаже ⚠."),
         pv_power:t("Total solar power, W. With it the Solar gauge already works. No total? Link the PV inputs — the card adds them up.", "Загальна потужність сонця, W. Після неї шкала Сонця вже працює. Якщо загальної немає — прив'яжіть входи PV, картка складе їх."),
         pv_energy_today:t("Produced today, kWh («Today Production»).", "Вироблено сьогодні, kWh («Today Production»)."),
@@ -5480,6 +5638,16 @@ ${gridStyles}
       const model = event.target.closest?.("[data-gen-model]");
       if (model) {
         this.commit({ ...this.config, [inverterField(Number(model.dataset.genModel), "inverter_model")]:String(model.value) });
+        return;
+      }
+      // 0.8.53 · Statistics settings: numbers and entities.
+      const statField = event.target.closest?.("[data-gen-stat]");
+      if (statField) {
+        const next = { ...this.config }, key = statField.dataset.genStat, raw = String(statField.value).trim();
+        const numeric = ["stats_price", "stats_night_price", "stats_night_from", "stats_night_to", "stats_markup", "stats_sell_price"].includes(key);
+        const value = numeric ? Number(raw.replace(",", ".")) : raw;
+        if (raw === "" || (numeric && !Number.isFinite(value))) delete next[key]; else next[key] = value;
+        this.commit(next);
         return;
       }
       const cardName = event.target.closest?.("[data-gen-name]");
@@ -6207,6 +6375,9 @@ ${gridStyles}
             <text class="top" x="193" y="25" text-anchor="middle" data-clock="">--/--/---- --:--:--</text>
           </g>
           <text class="top" x="340" y="25" text-anchor="end" data-weekday=""></text>
+          <g class="stats-btn" data-open-stats transform="translate(297 19)" role="button" tabindex="0" hidden ${textAttributes(pair("Statistics", "Статистика"), "aria-label")} aria-label="Статистика">
+            <circle r="13" fill="transparent" stroke="none"/><circle class="stats-ring" r="9.5"/><text class="stats-sign" y="4.6" text-anchor="middle">₴</text>
+          </g>
           <g transform="translate(373 24)" fill="#171b1b" role="button" tabindex="0" aria-label="Налаштування інвертора" ${textAttributes(pair("Inverter settings", "Налаштування інвертора"), "label")} data-gear="">
             <title ${textAttributes(pair("Inverter settings", "Налаштування інвертора"))}>Налаштування інвертора</title>
             <rect class="hit" x="-22" y="-22" width="44" height="44" rx="6" fill-opacity="0"/>
@@ -6249,6 +6420,7 @@ ${gridStyles}
           <div class="bp-row" data-bp-row hidden></div>
         </div>
         ${detailsMarkup()}
+        <div class="stats-screen" data-stats hidden role="region"></div>
         ${settingsMarkup()}
         <div data-about-slot></div>
         <div class="appearance-dialog" id="appearance-dialog" role="dialog" aria-labelledby="appearance-title" hidden></div>
@@ -6373,6 +6545,21 @@ ${gridStyles}
         if (input && this.panelDialogState) this.panelDialogState.value = input.value;
       });
       this.detailsScreen = select(".details-screen");
+      this.statsScreen = select("[data-stats]");
+      this.statsButton = select("[data-open-stats]");
+      onActivate(this.statsButton, () => this.openStats());
+      this.statsScreen.addEventListener("click", event => {
+        if (event.target.closest("[data-stats-back]")) { this.closeStats(); return; }
+        const tab = event.target.closest("[data-stats-period]");
+        if (tab && tab.dataset.statsPeriod !== this.statsPeriod) {
+          this.statsPeriod = tab.dataset.statsPeriod;
+          try { localStorage.setItem(statsPeriodKey, this.statsPeriod); } catch { /* this page only */ }
+          prefSync.save();
+          this.statsData = null;
+          this.renderStats();
+          this.loadStats();
+        }
+      });
       this.detailsTitle = select("#details-title");
       this.detailsBody = select("[data-details-body]");
       const moreInfo = (target) => {
@@ -8280,9 +8467,276 @@ ${gridStyles}
         return `<button type="button" class="bp-cell" data-bp-cell="${index}" data-kind="${kind}"${active ? " data-on" : ""}${missing ? " data-missing" : ""}>
           <span class="bp-name">${escapeHtml(name)}</span><b class="bp-value">${escapeHtml(value)}</b></button>`;
       }).join("") : `<p class="bp-empty">${escapeHtml(t("Add cells in the card editor → «Panel».", "Додайте клітинки в редакторі картки → «Панель»."))}</p>`;
-      this.panelRow.style.setProperty("--bp-n", String(Math.max(1, cells.length)));
+      // 0.8.53 · Up to 10 cells in two even rows (6 → 3+3, 7 → 4+3 … 10 → 5+5).
+      this.panelRow.style.setProperty("--bp-n", String(Math.max(1, cells.length <= 5 ? cells.length : Math.ceil(cells.length / 2))));
       if (force || this.panelHtml !== html) { this.panelHtml = html; this.panelRow.innerHTML = html; }
       this.renderPanelDialog();
+    }
+
+    // ---------- 0.8.53 · «Statistics» window ----------
+    statsIds(field) {
+      const states = this.hassData?.states ?? {};
+      const shared = field.startsWith("grid_") && this.config.stats_grid_shared === true;
+      const indices = shared ? [installedInverters(this.config)[0]] : installedInverters(this.config);
+      return indices.map(index => this.config[inverterField(index, field)]).filter(id => typeof id === "string" && states[id]);
+    }
+
+    statsAvailable() {
+      return ["pv_energy_today", "load_energy_today", "grid_energy_today"].some(field => this.statsIds(field).length);
+    }
+
+    openStats() {
+      if (!this.config || !this.settingsScreen.hidden || this.detailsKey) return;
+      let period = "day";
+      try { period = ["day", "week", "month", "year"].includes(localStorage.getItem(statsPeriodKey)) ? localStorage.getItem(statsPeriodKey) : "day"; } catch { period = "day"; }
+      this.statsPeriod = period;
+      this.statsData = null;
+      this.statsError = "";
+      const height = this.screen.getBoundingClientRect().height;
+      this.statsScreen.style.minHeight = height > 120 ? `${Math.round(height)}px` : "";
+      this.screen.setAttribute("hidden", "");
+      this.statsScreen.hidden = false;
+      this.renderStats();
+      this.statsScreen.querySelector("h2")?.focus({ preventScroll:true });
+      this.loadStats();
+    }
+
+    closeStats() {
+      if (this.statsScreen.hidden) return;
+      this.statsRequest = (this.statsRequest ?? 0) + 1;
+      this.statsScreen.hidden = true;
+      this.screen.removeAttribute("hidden");
+      this.statsButton?.focus({ preventScroll:true });
+    }
+
+    async statsPrices(range, hourly) {
+      // Returns { buy(ms), sell(ms), label, estimate } — a price function of the hour start (null = unknown).
+      const c = this.config, hass = this.hassData, states = hass?.states ?? {};
+      const t = this.t.bind(this);
+      const num = (v) => { if (v === undefined || v === null || String(v).trim() === "") return null; const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
+      const markup = num(c.stats_markup) ?? 0;
+      let mode = ["fixed", "zones", "rdn", "entity", "energy"].includes(c.stats_tariff) ? c.stats_tariff : "fixed";
+      let fixed = num(c.stats_price);
+      let priceEntity = c.stats_price_entity;
+      let sellFixed = num(c.stats_sell_price);
+      if (mode === "energy") {
+        try {
+          const prefs = await hass.callWS({ type:"energy/get_prefs" });
+          const grid = prefs?.energy_sources?.find(source => source.type === "grid");
+          const from = grid?.flow_from?.[0], to = grid?.flow_to?.[0];
+          if (from?.entity_energy_price) { mode = "entity"; priceEntity = from.entity_energy_price; }
+          else { mode = "fixed"; fixed = num(from?.number_energy_price); }
+          if ((c.stats_sell ?? "none") === "energy") sellFixed = num(to?.number_energy_price);
+        } catch { mode = "fixed"; }
+      }
+      const rdnMap = new Map();
+      const rdnId = c.stats_rdn_entity || findRdnPriceSources(states)[0];
+      const needRdn = mode === "rdn" || c.stats_sell === "rdn";
+      if (needRdn) {
+        if (hourly) {
+          try {
+            const archive = await hass.callWS({ type:"recorder/statistics_during_period", start_time:new Date(range.start).toISOString(),
+              end_time:new Date(range.end).toISOString(), statistic_ids:[statsRdnStatistic], period:"hour", types:["mean"] });
+            for (const row of archive?.[statsRdnStatistic] ?? []) if (Number.isFinite(row.mean)) rdnMap.set(statStart(row), row.mean);
+          } catch { /* no price archive yet */ }
+        }
+        for (const day of ["today", "tomorrow"]) {
+          const table = states[rdnId]?.attributes?.[day];
+          if (table?.status !== "ok" || !Array.isArray(table.prices)) continue;
+          for (const item of table.prices) {
+            const start = Date.parse(item.start), price = item.price;
+            if (Number.isFinite(start) && typeof price === "number" && Number.isFinite(price)) {
+              // An hour of the archive is replaced by the same hour of the live table; quarter-hours are averaged into the hour.
+              const hour = start - (start % 3600000);
+              const list = rdnMap.get(`q${hour}`) ?? [];
+              list.push(price); rdnMap.set(`q${hour}`, list);
+              rdnMap.set(hour, list.reduce((a, b) => a + b, 0) / list.length);
+            }
+          }
+        }
+      }
+      const entityMap = new Map();
+      let entityNow = null, entityScale = 1;
+      if (mode === "entity" && priceEntity) {
+        const unit = String(states[priceEntity]?.attributes?.unit_of_measurement ?? "");
+        entityScale = /мвт|mwh/i.test(unit) ? 1 / 1000 : 1;
+        entityNow = num(states[priceEntity]?.state);
+        if (hourly) {
+          try {
+            const rows = await hass.callWS({ type:"recorder/statistics_during_period", start_time:new Date(range.start).toISOString(),
+              end_time:new Date(range.end).toISOString(), statistic_ids:[priceEntity], period:"hour", types:["mean"] });
+            for (const row of rows?.[priceEntity] ?? []) if (Number.isFinite(row.mean)) entityMap.set(statStart(row), row.mean);
+          } catch { /* no long-term statistics for this entity */ }
+        }
+      }
+      const tz = hass?.config?.time_zone || "Europe/Kyiv";
+      const nightFrom = Math.max(0, Math.min(23, Math.round(num(c.stats_night_from) ?? 23)));
+      const nightTo = Math.max(0, Math.min(23, Math.round(num(c.stats_night_to) ?? 7)));
+      const night = num(c.stats_night_price);
+      let estimate = false;
+      const buy = (ms) => {
+        if (mode === "fixed") return fixed;
+        if (mode === "zones") {
+          const h = tzParts(ms, tz).h;
+          const isNight = nightFrom > nightTo ? h >= nightFrom || h < nightTo : h >= nightFrom && h < nightTo;
+          return isNight ? night ?? fixed : fixed;
+        }
+        if (mode === "rdn") { const p = rdnMap.get(ms); return p === undefined ? null : p + markup; }
+        if (mode === "entity") {
+          if (entityMap.has(ms)) return entityMap.get(ms) * entityScale;
+          if (entityNow !== null && !entityMap.size) { estimate = true; return entityNow * entityScale; }
+          return null;
+        }
+        return null;
+      };
+      const sellMode = ["fixed", "rdn", "energy"].includes(c.stats_sell) ? c.stats_sell : "none";
+      const sell = sellMode === "none" ? null : (ms) => sellMode === "rdn" ? (rdnMap.has(ms) ? rdnMap.get(ms) : null) : sellFixed;
+      const labels = { fixed:fixed !== null ? t(`tariff ${fixed} ₴/kWh`, `тариф ${String(fixed).replace(".", ",")} ₴/кВт·год`) : t("no tariff set", "тариф не задано"),
+        zones:t("day / night tariff", "тариф день / ніч"), rdn:t("estimate by РДН", "оцінка за РДН"), entity:t("price from an entity", "ціна із сутності") };
+      return { buy, sell, mode, label:labels[mode] ?? "", hourlyNeeded:mode !== "fixed", get estimate() { return estimate; },
+        rdnMissing:needRdn && !rdnId, noPrice:mode === "fixed" && fixed === null };
+    }
+
+    async loadStats() {
+      const request = (this.statsRequest = (this.statsRequest ?? 0) + 1);
+      const hass = this.hassData;
+      if (typeof hass?.callWS !== "function") { this.statsError = this.t("History is not available here.", "Історія тут недоступна."); this.renderStats(); return; }
+      const tz = hass.config?.time_zone || "Europe/Kyiv";
+      const range = statsRange(this.statsPeriod, Date.now(), tz);
+      const fields = { pv:"pv_energy_today", load:"load_energy_today", imp:"grid_energy_today", exp:"grid_export_today" };
+      const ids = Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, this.statsIds(f)]));
+      const all = [...new Set(Object.values(ids).flat())];
+      try {
+        const prices = await this.statsPrices(range, true);
+        const fetch = (period, list) => list.length ? hass.callWS({ type:"recorder/statistics_during_period", start_time:new Date(range.start).toISOString(),
+          end_time:new Date(range.end).toISOString(), statistic_ids:list, period, types:["change"], units:{ energy:"kWh" } }) : Promise.resolve({});
+        const needHourly = prices.hourlyNeeded || (prices.sell && this.config.stats_sell === "rdn");
+        const moneyIds = [...new Set([...ids.pv, ...ids.imp, ...ids.exp])];
+        const [chartRows, hourRows] = await Promise.all([fetch(range.bucket, all), range.bucket === "hour" || !needHourly ? null : fetch("hour", moneyIds)]);
+        if (request !== this.statsRequest) return;
+        const series = (rows, key) => {
+          const map = new Map();
+          for (const id of ids[key]) for (const row of rows?.[id] ?? []) {
+            const at = statStart(row), v = Number(row.change);
+            if (Number.isFinite(at) && Number.isFinite(v)) map.set(at, (map.get(at) ?? 0) + Math.max(0, v));
+          }
+          return map;
+        };
+        const chart = Object.fromEntries(Object.keys(fields).map(k => [k, series(chartRows, k)]));
+        const hourly = hourRows ? Object.fromEntries(["pv", "imp", "exp"].map(k => [k, series(hourRows, k)])) : range.bucket === "hour" ? chart : null;
+        const total = (map) => [...map.values()].reduce((a, b) => a + b, 0);
+        const sum = Object.fromEntries(Object.keys(fields).map(k => [k, total(chart[k])]));
+        // Money: hour by hour where the price changes by the hour, otherwise totals × price.
+        let cost = 0, savings = 0, income = 0, hours = 0, priced = 0;
+        if (hourly && prices.hourlyNeeded) {
+          const keys = new Set([...hourly.pv.keys(), ...hourly.imp.keys(), ...hourly.exp.keys()]);
+          for (const at of keys) {
+            const imp = hourly.imp.get(at) ?? 0, pv = hourly.pv.get(at) ?? 0, exp = hourly.exp.get(at) ?? 0;
+            if (!imp && !pv && !exp) continue;
+            hours++;
+            const p = prices.buy(at);
+            if (p === null) continue;
+            priced++;
+            cost += imp * p;
+            savings += Math.max(0, pv - exp) * p;
+          }
+        } else {
+          const p = prices.buy(range.start);
+          if (p !== null) { cost = sum.imp * p; savings = Math.max(0, sum.pv - sum.exp) * p; }
+        }
+        if (prices.sell) {
+          if (hourly && (this.config.stats_sell === "rdn")) for (const [at, exp] of hourly.exp) { const p = prices.sell(at); if (p !== null) income += exp * p; }
+          else { const p = prices.sell(range.start); if (p !== null) income = sum.exp * p; }
+        }
+        this.statsData = { range, chart, sum, cost, savings, income, hours, priced, prices, hasExport:ids.exp.length > 0, hasImport:ids.imp.length > 0 };
+        this.statsError = "";
+      } catch (error) {
+        if (request !== this.statsRequest) return;
+        this.statsError = this.t("Could not read the history from Home Assistant.", "Не вдалося прочитати історію з Home Assistant.");
+      }
+      this.renderStats();
+    }
+
+    renderStats() {
+      if (!this.statsScreen) return;
+      const t = this.t.bind(this), english = preferEnglish(this.config);
+      const d = this.statsData;
+      const money = (v) => d?.prices?.noPrice ? "—" : `${Math.abs(v) >= 100 ? Math.round(v).toLocaleString("uk-UA") : v.toFixed(2).replace(".", ",")} ₴`;
+      const kwh = (v) => `${(v ?? 0).toFixed(1).replace(".", ",")} ${t("kWh", "кВт·год")}`;
+      const periods = [["day", t("Today", "Сьогодні")], ["week", t("Week", "Тиждень")], ["month", t("Month", "Місяць")], ["year", t("Year", "Рік")]];
+      const periodWord = { day:t("today", "за день"), week:t("this week", "за тиждень"), month:t("this month", "за місяць"), year:t("this year", "за рік") }[this.statsPeriod];
+      let body = "";
+      if (!this.statsAvailable()) {
+        body = `<p class="st-note">${escapeHtml(t("Link «Today» energy for solar, load and grid (import and export) in the card editor — the statistics are built from them.",
+          "Прив’яжіть енергію «Сьогодні» для сонця, навантаження й мережі (купівля та продаж) у редакторі картки — статистика будується з них."))}</p>`;
+      } else if (this.statsError) body = `<p class="st-note">${escapeHtml(this.statsError)}</p>`;
+      else if (!d) body = `<p class="st-note">${escapeHtml(t("Loading…", "Завантаження…"))}</p>`;
+      else {
+        const pr = d.prices;
+        const showSell = Boolean(pr.sell);
+        const totalMoney = d.savings + d.income - d.cost;
+        const coverage = pr.hourlyNeeded && d.hours && d.priced < d.hours
+          ? `<p class="st-warn">${escapeHtml(t(`Incomplete: prices known for ${d.priced} of ${d.hours} h`, `Неповні дані: ціни відомі для ${d.priced} з ${d.hours} год`))}</p>` : "";
+        const noPrice = pr.noPrice ? `<p class="st-warn">${escapeHtml(t("Set the tariff in the card editor → «General» → «Statistics».", "Задайте тариф у редакторі картки → «Загальне» → «Статистика»."))}</p>`
+          : pr.rdnMissing ? `<p class="st-warn">${escapeHtml(t("РДН price sensor not found.", "Ціновий сенсор РДН не знайдено."))}</p>` : "";
+        const tile = (label, value, sub, tone) => `<div class="st-tile" data-tone="${tone}"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b><small>${escapeHtml(sub)}</small></div>`;
+        const self = d.sum.pv > 0 ? Math.max(0, Math.min(1, (d.sum.pv - d.sum.exp) / d.sum.pv)) : null;
+        body = `<div class="st-tiles" style="--n:${showSell ? 3 : 2}">
+            ${tile(t("Costs", "Витрати"), money(d.cost), kwh(d.sum.imp), "cost")}
+            ${tile(t("Savings", "Економія"), money(d.savings), t(`solar ${kwh(Math.max(0, d.sum.pv - d.sum.exp))}`, `сонце ${kwh(Math.max(0, d.sum.pv - d.sum.exp))}`), "save")}
+            ${showSell ? tile(t("Sale", "Продаж"), money(d.income), kwh(d.sum.exp), "sell") : ""}
+          </div>
+          <div class="st-total"><span>${escapeHtml(t(`Total ${periodWord}`, `Разом ${periodWord}`))}</span><b data-sign="${totalMoney >= 0 ? "plus" : "minus"}">${pr.noPrice ? "" : totalMoney >= 0 ? "+" : "−"}${escapeHtml(money(Math.abs(totalMoney)))}</b></div>
+          ${noPrice}${coverage}
+          ${this.statsChart(d)}
+          <div class="st-list">
+            <p class="st-h">${escapeHtml(t(`Energy ${periodWord}`, `Енергія ${periodWord}`))}</p>
+            <div><span>${escapeHtml(t("Used by the home", "Спожито домом"))}</span><b>${escapeHtml(kwh(d.sum.load))}</b></div>
+            <div><span>${escapeHtml(t("Produced by solar", "Вироблено сонцем"))}</span><b data-tone="pv">${escapeHtml(kwh(d.sum.pv))}</b></div>
+            ${d.hasImport ? `<div><span>${escapeHtml(t("Bought from the grid", "Куплено з мережі"))}</span><b data-tone="cost">${escapeHtml(kwh(d.sum.imp))}</b></div>` : ""}
+            ${d.hasExport ? `<div><span>${escapeHtml(t("Sent to the grid", "Віддано в мережу"))}</span><b>${escapeHtml(kwh(d.sum.exp))}</b></div>` : ""}
+            ${self !== null ? `<i class="st-bar"><i style="width:${(self * 100).toFixed(0)}%"></i></i><small>${escapeHtml(t(`Solar used on site: ${Math.round(self * 100)} %`, `Власне споживання сонця: ${Math.round(self * 100)} %`))}</small>` : ""}
+          </div>
+          <p class="st-foot">${escapeHtml(pr.mode === "rdn" ? t("Estimate by РДН: market price without VAT, transmission and distribution.", "Оцінка за РДН: ринкова ціна без ПДВ, передачі й розподілу.")
+            : pr.estimate ? t("Estimate: the current price is used for every hour.", "Оцінка: для всіх годин узято поточну ціну.") : t("Estimate by the tariff set in the card.", "Оцінка за тарифом, заданим у картці."))}</p>`;
+      }
+      const label = d?.prices?.label ?? "";
+      this.statsScreen.innerHTML = `<div class="st-head"><button type="button" class="details-back" data-stats-back aria-label="${escapeHtml(t("Back", "Назад"))}"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <h2 tabindex="-1">${escapeHtml(t("Statistics", "Статистика"))}</h2><em>${escapeHtml(label)}</em></div>
+        <div class="st-periods" role="tablist">${periods.map(([id, text]) => `<button type="button" role="tab" data-stats-period="${id}" aria-selected="${id === this.statsPeriod}">${escapeHtml(text)}</button>`).join("")}</div>
+        <div class="st-body">${body}</div>`;
+      void english;
+    }
+
+    statsChart(d) {
+      const t = this.t.bind(this);
+      const tz = this.hassData?.config?.time_zone || "Europe/Kyiv";
+      const keys = [...new Set([...d.chart.pv.keys(), ...d.chart.load.keys(), ...d.chart.imp.keys()])].sort((a, b) => a - b);
+      if (!keys.length) return `<p class="st-note">${escapeHtml(t("No history yet. Check that the energy entities are recorded in Home Assistant («Recorder»), or wait for the first hour of data.",
+        "Історії ще немає. Перевірте, що сутності енергії записуються в HA («Записувач»), або зачекайте першу годину даних."))}</p>`;
+      const W = 320, H = 122, L = 4, R = 4, T = 8, B = 106;
+      const span = { hour:3600000, day:86400000, month:30.4 * 86400000 }[d.range.bucket];
+      const slots = d.range.slots;
+      const index = (at) => d.range.bucket === "month" ? tzParts(at, tz).m - 1 : Math.round((at - d.range.start) / span);
+      const max = Math.max(0.1, ...keys.flatMap(at => [d.chart.pv.get(at) ?? 0, d.chart.load.get(at) ?? 0, d.chart.imp.get(at) ?? 0]));
+      const x = (i) => L + (W - L - R) * (slots > 1 ? i / (slots - 1) : 0.5);
+      const y = (v) => B - (B - T) * (v / max);
+      const path = (map) => smoothPath(keys.map(at => [x(index(at)), y(map.get(at) ?? 0)]), B);
+      const pv = path(d.chart.pv), load = path(d.chart.load), imp = path(d.chart.imp);
+      const ticks = d.range.bucket === "hour" ? [[0, "00"], [6, "06"], [12, "12"], [18, "18"], [23, "23"]]
+        : d.range.bucket === "month" ? [[0, t("Jan", "Січ")], [3, t("Apr", "Кві")], [6, t("Jul", "Лип")], [9, t("Oct", "Жов")], [11, t("Dec", "Гру")]]
+        : this.statsPeriod === "week" ? [[0, t("Mon", "Пн")], [2, t("Wed", "Ср")], [4, t("Fri", "Пт")], [6, t("Sun", "Нд")]]
+        : [[0, "1"], [9, "10"], [19, "20"], [slots - 1, String(slots)]].filter(([i], n, list) => n === list.length - 1 || i < slots - 3);
+      const unit = d.range.bucket === "hour" ? t("kWh per hour", "кВт·год за годину") : d.range.bucket === "month" ? t("kWh per month", "кВт·год за місяць") : t("kWh per day", "кВт·год за день");
+      return `<div class="st-chart"><div class="st-legend"><span data-k="pv">${escapeHtml(t("Solar", "Сонце"))}</span><span data-k="load">${escapeHtml(t("Home", "Дім"))}</span><span data-k="imp">${escapeHtml(t("Grid", "Мережа"))}</span><em>${escapeHtml(unit)}</em></div>
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+          <defs>${["pv", "load", "imp"].map(k => `<linearGradient id="st-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="st-stop-${k}" stop-opacity=".5"/><stop offset="1" class="st-stop-${k}" stop-opacity="0"/></linearGradient>`).join("")}</defs>
+          ${[0.25, 0.5, 0.75].map(f => `<line class="st-grid" x1="${L}" x2="${W - R}" y1="${(T + (B - T) * f).toFixed(1)}" y2="${(T + (B - T) * f).toFixed(1)}"/>`).join("")}
+          <path d="${imp.area}" fill="url(#st-imp)"/><path d="${load.area}" fill="url(#st-load)"/><path d="${pv.area}" fill="url(#st-pv)"/>
+          <path class="st-line" data-k="imp" d="${imp.line}"/><path class="st-line" data-k="load" d="${load.line}"/><path class="st-line" data-k="pv" d="${pv.line}"/>
+          ${ticks.map(([i, text]) => `<text class="st-tick" x="${x(i).toFixed(1)}" y="${H - 3}" text-anchor="${i === 0 ? "start" : i >= slots - 1 ? "end" : "middle"}">${escapeHtml(text)}</text>`).join("")}
+          <text class="st-tick" x="${W - R}" y="${T + 2}" text-anchor="end">${escapeHtml(max.toFixed(max >= 10 ? 0 : 1).replace(".", ","))}</text>
+        </svg></div>`;
     }
 
     openMoreInfo(entityId) {
@@ -8554,6 +9008,7 @@ ${gridStyles}
       this.updateBatteryTime(states, battery);
       this.updatePanel();
       this.toggleAttribute("data-admin", this.hassData?.user?.is_admin === true);
+      this.statsButton?.toggleAttribute("hidden", !this.statsAvailable() || this.editorPreview === true);
       this.updateFirstRun();
       this.updateTapHint();
       if (this.hassData && (!this.staleChecked || Date.now() - this.staleChecked > 15000)) { this.staleChecked = Date.now(); this.updateStale(); }
