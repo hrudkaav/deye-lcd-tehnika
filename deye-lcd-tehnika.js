@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.53";
+  const version = "Alpha 0.8.54";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -3104,8 +3104,9 @@
     .st-legend span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; background:var(--k); }
     .st-legend [data-k="pv"] { --k:var(--st-pv); } .st-legend [data-k="load"] { --k:var(--st-load); } .st-legend [data-k="imp"] { --k:var(--st-imp); }
     .st-legend em { margin-left:auto; font-style:normal; color:var(--st-muted); font-size:11px; }
-    .st-line { fill:none; stroke-width:2.2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
-    .st-line[data-k="pv"] { stroke:var(--st-pv); } .st-line[data-k="load"] { stroke:var(--st-load); } .st-line[data-k="imp"] { stroke:var(--st-imp); stroke-width:1.8; }
+    .st-base { stroke:var(--st-edge); stroke-width:.8; vector-effect:non-scaling-stroke; }
+    .st-line { fill:none; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+    .st-line[data-k="pv"] { stroke:var(--st-pv); } .st-line[data-k="load"] { stroke:var(--st-load); } .st-line[data-k="imp"] { stroke:var(--st-imp); }
     .st-stop-pv { stop-color:var(--st-pv); } .st-stop-load { stop-color:var(--st-load); } .st-stop-imp { stop-color:var(--st-imp); }
     .st-grid { stroke:var(--st-edge); stroke-width:.6; stroke-dasharray:2 3; vector-effect:non-scaling-stroke; }
     .st-tick { fill:var(--st-muted); font:7.5px var(--lcd-font); }
@@ -3121,6 +3122,9 @@
     .st-warn { padding:6px 10px; border-radius:8px; border:1.5px solid #e0a21e; color:#8a5c00; background:#fff6dc; }
     :host([data-appearance="dark"]) .st-warn { background:#3a2c0c; color:#ffd98a; }
     .st-foot { text-align:center; font-size:11px; }
+    .st-warn[data-soft] { border-color:var(--st-edge); background:var(--st-face); color:var(--st-muted); }
+    .st-warn small { font-size:11.5px; opacity:.85; }
+    .st-list b[data-muted] { color:var(--st-muted); font-weight:400; }
     /* 0.8.52 · UX: stale-data bar, one-time hint, first run, tap feedback, long press. */
     .stale-bar rect { fill:#fff3d6; stroke:#e0a21e; stroke-width:1; }
     .stale-bar text { fill:#7a5200; font:600 9.6px var(--lcd-font); }
@@ -3928,21 +3932,31 @@
     return { start:tzMidnight(y, m, d, tz), end:now, slots, bucket:period === "day" ? "hour" : period === "year" ? "month" : "day" };
   }
   const statStart = (row) => typeof row?.start === "number" ? row.start : Date.parse(row?.start ?? "");
-  // A smooth line through the points (Catmull-Rom → Bézier); the area closes on the baseline.
-  function smoothPath(points, baseline) {
-    if (!points.length) return { line:"", area:"" };
-    if (points.length === 1) points = [points[0], [points[0][0] + 0.01, points[0][1]]];
-    let line = `M${points[0][0].toFixed(1)} ${points[0][1].toFixed(1)}`;
-    for (let i = 0; i < points.length - 1; i++) {
-      const p0 = points[i - 1] ?? points[i], p1 = points[i], p2 = points[i + 1], p3 = points[i + 2] ?? p2;
-      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-      c1[1] = Math.min(baseline, c1[1]); c2[1] = Math.min(baseline, c2[1]);
-      line += `C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  // 0.8.54 · Charts without smoothing: straight segments (fine power) or steps (energy per bucket); a gap breaks the line.
+  function segmentPaths(segments, baseline) {
+    let line = "", area = "";
+    for (const pts of segments) {
+      if (!pts.length) continue;
+      const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+      line += d;
+      area += `${d}L${pts.at(-1)[0].toFixed(1)} ${baseline}L${pts[0][0].toFixed(1)} ${baseline}Z`;
     }
-    const last = points.at(-1), first = points[0];
-    return { line, area:`${line}L${last[0].toFixed(1)} ${baseline}L${first[0].toFixed(1)} ${baseline}Z` };
+    return { line, area };
   }
+  // Starts of the completed buckets of a period (hours, days or months), in the HA time zone.
+  function statsBuckets(range, tz, now) {
+    const list = [];
+    if (range.bucket === "hour") { for (let at = range.start; at + 3600000 <= now; at += 3600000) list.push(at); return list; }
+    const p = tzParts(range.start, tz);
+    for (let k = 0; k < 400; k++) {
+      const at = range.bucket === "day" ? tzMidnight(p.y, p.m, p.d + k, tz) : tzMidnight(p.y, p.m + k, 1, tz);
+      const next = range.bucket === "day" ? tzMidnight(p.y, p.m, p.d + k + 1, tz) : tzMidnight(p.y, p.m + k + 1, 1, tz);
+      if (next > now) break;
+      list.push(at);
+    }
+    return list;
+  }
+
   const editorDevices = (hass) => hass?.devices ?? {};
   const editorEntities = (hass) => hass?.entities ?? {};
   const editorDeviceName = (device) => device?.name_by_user || device?.name || device?.model || device?.id || "";
@@ -8623,6 +8637,16 @@ ${gridStyles}
           return map;
         };
         const chart = Object.fromEntries(Object.keys(fields).map(k => [k, series(chartRows, k)]));
+        // 0.8.54 · Completed buckets with no energy at all (HA off, sensor unavailable): before the first data — «data since», after it — a gap.
+        const buckets = statsBuckets(range, tz, Date.now());
+        const present = buckets.map(at => Object.keys(fields).some(k => chart[k].has(at)));
+        const first = present.indexOf(true);
+        const gaps = { lead:first > 0 ? buckets[first] : null, missing:first < 0 ? 0 : present.slice(first).filter(has => !has).length };
+        let fine = null;
+        if (this.statsPeriod === "day" || this.statsPeriod === "week") {
+          try { fine = await this.statsPowerSeries(range, this.statsPeriod === "day" ? 600000 : 1800000, this.statsPeriod); } catch { fine = null; }
+          if (request !== this.statsRequest) return;
+        }
         const hourly = hourRows ? Object.fromEntries(["pv", "imp", "exp"].map(k => [k, series(hourRows, k)])) : range.bucket === "hour" ? chart : null;
         const total = (map) => [...map.values()].reduce((a, b) => a + b, 0);
         const sum = Object.fromEntries(Object.keys(fields).map(k => [k, total(chart[k])]));
@@ -8648,7 +8672,7 @@ ${gridStyles}
           if (hourly && (this.config.stats_sell === "rdn")) for (const [at, exp] of hourly.exp) { const p = prices.sell(at); if (p !== null) income += exp * p; }
           else { const p = prices.sell(range.start); if (p !== null) income = sum.exp * p; }
         }
-        this.statsData = { range, chart, sum, cost, savings, income, hours, priced, prices, hasExport:ids.exp.length > 0, hasImport:ids.imp.length > 0 };
+        this.statsData = { range, chart, fine, gaps, sum, cost, savings, income, hours, priced, prices, hasExport:ids.exp.length > 0, hasImport:ids.imp.length > 0 };
         this.statsError = "";
       } catch (error) {
         if (request !== this.statsRequest) return;
@@ -8679,23 +8703,34 @@ ${gridStyles}
           ? `<p class="st-warn">${escapeHtml(t(`Incomplete: prices known for ${d.priced} of ${d.hours} h`, `Неповні дані: ціни відомі для ${d.priced} з ${d.hours} год`))}</p>` : "";
         const noPrice = pr.noPrice ? `<p class="st-warn">${escapeHtml(t("Set the tariff in the card editor → «General» → «Statistics».", "Задайте тариф у редакторі картки → «Загальне» → «Статистика»."))}</p>`
           : pr.rdnMissing ? `<p class="st-warn">${escapeHtml(t("РДН price sensor not found.", "Ціновий сенсор РДН не знайдено."))}</p>` : "";
+        // 0.8.54 · Missing grid entities are said out loud instead of silently hiding the grid.
+        const unbound = [];
+        if (!d.hasImport) unbound.push(t("«Imported from the grid today» is not linked — purchases and costs are not counted.", "Не прив’язано «Спожито з мережі за добу» — купівля й витрати не рахуються."));
+        if (!d.hasExport && showSell) unbound.push(t("«Exported to the grid today» is not linked — sales are not counted.", "Не прив’язано «Віддано в мережу за добу» — продаж не рахується."));
+        const gridHint = unbound.length ? `<p class="st-warn">${unbound.map(escapeHtml).join("<br>")}<br><small>${escapeHtml(t("Card editor → «Main screen» → «Grid».", "Редактор картки → «Головний екран» → «Мережа»."))}</small></p>` : "";
+        const tz = this.hassData?.config?.time_zone || "Europe/Kyiv";
+        const word = { hour:t("h", "год"), day:t("days", "дн."), month:t("months", "міс.") }[d.range.bucket];
+        const since = d.gaps?.lead ? (() => { const p = tzParts(d.gaps.lead, tz); return d.range.bucket === "month" ? `${String(p.m).padStart(2, "0")}.${p.y}` : `${String(p.d).padStart(2, "0")}.${String(p.m).padStart(2, "0")}`; })() : "";
+        const gapNote = [d.gaps?.missing ? t(`No energy data for ${d.gaps.missing} ${word} — those are not counted.`, `Немає даних енергії за ${d.gaps.missing} ${word} — їх не враховано.`) : "",
+          since ? t(`Energy data from ${since}.`, `Дані енергії є з ${since}.`) : ""].filter(Boolean);
+        const gapsHtml = gapNote.length ? `<p class="st-warn" data-soft>${gapNote.map(escapeHtml).join("<br>")}</p>` : "";
         const tile = (label, value, sub, tone) => `<div class="st-tile" data-tone="${tone}"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b><small>${escapeHtml(sub)}</small></div>`;
         const self = d.sum.pv > 0 ? Math.max(0, Math.min(1, (d.sum.pv - d.sum.exp) / d.sum.pv)) : null;
         body = `<div class="st-tiles" style="--n:${showSell ? 3 : 2}">
-            ${tile(t("Costs", "Витрати"), money(d.cost), kwh(d.sum.imp), "cost")}
+            ${tile(t("Costs", "Витрати"), d.hasImport ? money(d.cost) : "—", d.hasImport ? kwh(d.sum.imp) : t("grid not linked", "мережа не прив’язана"), "cost")}
             ${tile(t("Savings", "Економія"), money(d.savings), t(`solar ${kwh(Math.max(0, d.sum.pv - d.sum.exp))}`, `сонце ${kwh(Math.max(0, d.sum.pv - d.sum.exp))}`), "save")}
             ${showSell ? tile(t("Sale", "Продаж"), money(d.income), kwh(d.sum.exp), "sell") : ""}
           </div>
           <div class="st-total"><span>${escapeHtml(t(`Total ${periodWord}`, `Разом ${periodWord}`))}</span><b data-sign="${totalMoney >= 0 ? "plus" : "minus"}">${pr.noPrice ? "" : totalMoney >= 0 ? "+" : "−"}${escapeHtml(money(Math.abs(totalMoney)))}</b></div>
-          ${noPrice}${coverage}
+          ${gridHint}${noPrice}${coverage}${gapsHtml}
           ${this.statsChart(d)}
           <div class="st-list">
             <p class="st-h">${escapeHtml(t(`Energy ${periodWord}`, `Енергія ${periodWord}`))}</p>
             <div><span>${escapeHtml(t("Used by the home", "Спожито домом"))}</span><b>${escapeHtml(kwh(d.sum.load))}</b></div>
             <div><span>${escapeHtml(t("Produced by solar", "Вироблено сонцем"))}</span><b data-tone="pv">${escapeHtml(kwh(d.sum.pv))}</b></div>
-            ${d.hasImport ? `<div><span>${escapeHtml(t("Bought from the grid", "Куплено з мережі"))}</span><b data-tone="cost">${escapeHtml(kwh(d.sum.imp))}</b></div>` : ""}
-            ${d.hasExport ? `<div><span>${escapeHtml(t("Sent to the grid", "Віддано в мережу"))}</span><b>${escapeHtml(kwh(d.sum.exp))}</b></div>` : ""}
-            ${self !== null ? `<i class="st-bar"><i style="width:${(self * 100).toFixed(0)}%"></i></i><small>${escapeHtml(t(`Solar used on site: ${Math.round(self * 100)} %`, `Власне споживання сонця: ${Math.round(self * 100)} %`))}</small>` : ""}
+            <div><span>${escapeHtml(t("Bought from the grid", "Куплено з мережі"))}</span>${d.hasImport ? `<b data-tone="cost">${escapeHtml(kwh(d.sum.imp))}</b>` : `<b data-muted>${escapeHtml(t("not linked", "не прив’язано"))}</b>`}</div>
+            <div><span>${escapeHtml(t("Sent to the grid", "Віддано в мережу"))}</span>${d.hasExport ? `<b>${escapeHtml(kwh(d.sum.exp))}</b>` : `<b data-muted>${escapeHtml(t("not linked", "не прив’язано"))}</b>`}</div>
+            ${self !== null && d.hasExport ? `<i class="st-bar"><i style="width:${(self * 100).toFixed(0)}%"></i></i><small>${escapeHtml(t(`Solar used on site: ${Math.round(self * 100)} %`, `Власне споживання сонця: ${Math.round(self * 100)} %`))}</small>` : ""}
           </div>
           <p class="st-foot">${escapeHtml(pr.mode === "rdn" ? t("Estimate by РДН: market price without VAT, transmission and distribution.", "Оцінка за РДН: ринкова ціна без ПДВ, передачі й розподілу.")
             : pr.estimate ? t("Estimate: the current price is used for every hour.", "Оцінка: для всіх годин узято поточну ціну.") : t("Estimate by the tariff set in the card.", "Оцінка за тарифом, заданим у картці."))}</p>`;
@@ -8708,33 +8743,97 @@ ${gridStyles}
       void english;
     }
 
+    // 0.8.54 · Fine chart for «Today» / «Week»: mean power every 10 / 30 min from the 5-minute statistics HA keeps ~10 days.
+    async statsPowerSeries(range, step, period) {
+      const hass = this.hassData, states = hass?.states ?? {};
+      const groups = { pv:"pv_power", load:"load_power", imp:"grid_power" };
+      const parts = {};
+      for (const [k, key] of Object.entries(groups)) {
+        let sources = powerSources(this.config, gaugeByKey[key]);
+        if (k === "imp" && this.config.stats_grid_shared === true) sources = sources.slice(0, 1);
+        parts[k] = powerParts(sources).filter(part => typeof part.id === "string" && states[part.id]);
+      }
+      const ids = [...new Set(Object.values(parts).flat().map(part => part.id))];
+      if (!ids.length) return null;
+      const rows = await hass.callWS({ type:"recorder/statistics_during_period", start_time:new Date(range.start).toISOString(),
+        end_time:new Date(range.end).toISOString(), statistic_ids:ids, period:"5minute", types:["mean"] });
+      const averages = new Map();
+      for (const id of ids) {
+        const buckets = new Map();
+        for (const row of rows?.[id] ?? []) {
+          const at = statStart(row), value = Number(row.mean);
+          if (!Number.isFinite(at) || !Number.isFinite(value) || at < range.start) continue;
+          const b = Math.floor((at - range.start) / step), cell = buckets.get(b) ?? [0, 0];
+          cell[0] += value; cell[1]++; buckets.set(b, cell);
+        }
+        averages.set(id, buckets);
+      }
+      const out = { step, slots:Math.round((period === "week" ? 7 : 1) * 86400000 / step) };
+      let any = false;
+      for (const k of Object.keys(groups)) {
+        const map = new Map();
+        for (const part of parts[k]) {
+          const factor = powerFactor(states[part.id]?.attributes?.unit_of_measurement) / 1000;
+          for (const [b, [sum, n]] of averages.get(part.id) ?? []) map.set(b, (map.get(b) ?? 0) + (part.invert ? -1 : 1) * sum / n * factor);
+        }
+        for (const [b, v] of map) map.set(b, Math.max(0, v));
+        if (map.size) any = true;
+        out[k] = map;
+      }
+      return any ? out : null;
+    }
+
     statsChart(d) {
       const t = this.t.bind(this);
       const tz = this.hassData?.config?.time_zone || "Europe/Kyiv";
-      const keys = [...new Set([...d.chart.pv.keys(), ...d.chart.load.keys(), ...d.chart.imp.keys()])].sort((a, b) => a - b);
-      if (!keys.length) return `<p class="st-note">${escapeHtml(t("No history yet. Check that the energy entities are recorded in Home Assistant («Recorder»), or wait for the first hour of data.",
-        "Історії ще немає. Перевірте, що сутності енергії записуються в HA («Записувач»), або зачекайте першу годину даних."))}</p>`;
       const W = 320, H = 122, L = 4, R = 4, T = 8, B = 106;
-      const span = { hour:3600000, day:86400000, month:30.4 * 86400000 }[d.range.bucket];
-      const slots = d.range.slots;
-      const index = (at) => d.range.bucket === "month" ? tzParts(at, tz).m - 1 : Math.round((at - d.range.start) / span);
-      const max = Math.max(0.1, ...keys.flatMap(at => [d.chart.pv.get(at) ?? 0, d.chart.load.get(at) ?? 0, d.chart.imp.get(at) ?? 0]));
-      const x = (i) => L + (W - L - R) * (slots > 1 ? i / (slots - 1) : 0.5);
+      const fine = d.fine;
+      const keysOf = ["pv", "load", "imp"];
+      let slots, segments, unit, ticks;
+      // Consecutive buckets make one segment; a missing bucket (no data) breaks the line instead of drawing a fake zero.
+      const split = (entries, make) => {
+        const out = []; let current = null, last = -9;
+        for (const [i, v] of entries.sort((a, b) => a[0] - b[0])) {
+          if (i !== last + 1) { current = []; out.push(current); }
+          current.push(...make(i, v)); last = i;
+        }
+        return out;
+      };
+      if (fine) {
+        slots = fine.slots;
+        segments = Object.fromEntries(keysOf.map(k => [k, split([...fine[k]], (i, v) => [[i + 0.5, v]])]));
+        unit = this.statsPeriod === "day" ? t("kW · 10-min average", "кВт · середнє за 10 хв") : t("kW · 30-min average", "кВт · середнє за 30 хв");
+        ticks = this.statsPeriod === "day" ? [[0, "00"], [36, "06"], [72, "12"], [108, "18"], [144, "24"]]
+          : [t("Mon", "Пн"), t("Tue", "Вт"), t("Wed", "Ср"), t("Thu", "Чт"), t("Fri", "Пт"), t("Sat", "Сб"), t("Sun", "Нд")].map((text, k) => [k * 48 + 24, text]);
+      } else {
+        slots = d.range.slots;
+        const index = (at) => d.range.bucket === "month" ? tzParts(at, tz).m - 1
+          : d.range.bucket === "day" ? Math.round((at - d.range.start) / 86400000) : Math.round((at - d.range.start) / 3600000);
+        // Energy of a bucket is a flat step across the whole bucket.
+        segments = Object.fromEntries(keysOf.map(k => [k, split([...d.chart[k]].map(([at, v]) => [index(at), v]), (i, v) => [[i, v], [i + 1, v]])]));
+        unit = d.range.bucket === "hour" ? t("kWh per hour", "кВт·год за годину") : d.range.bucket === "month" ? t("kWh per month", "кВт·год за місяць") : t("kWh per day", "кВт·год за день");
+        ticks = d.range.bucket === "hour" ? [[0, "00"], [6, "06"], [12, "12"], [18, "18"], [24, "24"]]
+          : d.range.bucket === "month" ? [[0.5, t("Jan", "Січ")], [3.5, t("Apr", "Кві")], [6.5, t("Jul", "Лип")], [9.5, t("Oct", "Жов")], [11.5, t("Dec", "Гру")]]
+          : this.statsPeriod === "week" ? [t("Mon", "Пн"), t("Tue", "Вт"), t("Wed", "Ср"), t("Thu", "Чт"), t("Fri", "Пт"), t("Sat", "Сб"), t("Sun", "Нд")].map((text, k) => [k + 0.5, text])
+          : [[0.5, "1"], [9.5, "10"], [19.5, "20"], [slots - 0.5, String(slots)]].filter(([i], n, list) => n === list.length - 1 || i < slots - 3);
+      }
+      const values = keysOf.flatMap(k => segments[k].flat().map(([, v]) => v));
+      if (!values.length) return `<p class="st-note">${escapeHtml(t("No history yet. Check that the energy entities are recorded in Home Assistant («Recorder»), or wait for the first hour of data.",
+        "Історії ще немає. Перевірте, що сутності енергії записуються в HA («Записувач»), або зачекайте першу годину даних."))}</p>`;
+      const max = Math.max(0.1, ...values);
+      const x = (v) => L + (W - L - R) * v / slots;
       const y = (v) => B - (B - T) * (v / max);
-      const path = (map) => smoothPath(keys.map(at => [x(index(at)), y(map.get(at) ?? 0)]), B);
-      const pv = path(d.chart.pv), load = path(d.chart.load), imp = path(d.chart.imp);
-      const ticks = d.range.bucket === "hour" ? [[0, "00"], [6, "06"], [12, "12"], [18, "18"], [23, "23"]]
-        : d.range.bucket === "month" ? [[0, t("Jan", "Січ")], [3, t("Apr", "Кві")], [6, t("Jul", "Лип")], [9, t("Oct", "Жов")], [11, t("Dec", "Гру")]]
-        : this.statsPeriod === "week" ? [[0, t("Mon", "Пн")], [2, t("Wed", "Ср")], [4, t("Fri", "Пт")], [6, t("Sun", "Нд")]]
-        : [[0, "1"], [9, "10"], [19, "20"], [slots - 1, String(slots)]].filter(([i], n, list) => n === list.length - 1 || i < slots - 3);
-      const unit = d.range.bucket === "hour" ? t("kWh per hour", "кВт·год за годину") : d.range.bucket === "month" ? t("kWh per month", "кВт·год за місяць") : t("kWh per day", "кВт·год за день");
+      const path = (k) => segmentPaths(segments[k].map(seg => seg.map(([i, v]) => [x(i), y(v)])), B);
+      const pv = path("pv"), load = path("load"), imp = path("imp");
+      const anchor = (px) => px < L + 10 ? "start" : px > W - R - 10 ? "end" : "middle";
       return `<div class="st-chart"><div class="st-legend"><span data-k="pv">${escapeHtml(t("Solar", "Сонце"))}</span><span data-k="load">${escapeHtml(t("Home", "Дім"))}</span><span data-k="imp">${escapeHtml(t("Grid", "Мережа"))}</span><em>${escapeHtml(unit)}</em></div>
         <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-          <defs>${["pv", "load", "imp"].map(k => `<linearGradient id="st-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="st-stop-${k}" stop-opacity=".5"/><stop offset="1" class="st-stop-${k}" stop-opacity="0"/></linearGradient>`).join("")}</defs>
+          <defs>${keysOf.map(k => `<linearGradient id="st-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="st-stop-${k}" stop-opacity=".5"/><stop offset="1" class="st-stop-${k}" stop-opacity="0"/></linearGradient>`).join("")}</defs>
           ${[0.25, 0.5, 0.75].map(f => `<line class="st-grid" x1="${L}" x2="${W - R}" y1="${(T + (B - T) * f).toFixed(1)}" y2="${(T + (B - T) * f).toFixed(1)}"/>`).join("")}
+          <line class="st-base" x1="${L}" x2="${W - R}" y1="${B}" y2="${B}"/>
           <path d="${imp.area}" fill="url(#st-imp)"/><path d="${load.area}" fill="url(#st-load)"/><path d="${pv.area}" fill="url(#st-pv)"/>
           <path class="st-line" data-k="imp" d="${imp.line}"/><path class="st-line" data-k="load" d="${load.line}"/><path class="st-line" data-k="pv" d="${pv.line}"/>
-          ${ticks.map(([i, text]) => `<text class="st-tick" x="${x(i).toFixed(1)}" y="${H - 3}" text-anchor="${i === 0 ? "start" : i >= slots - 1 ? "end" : "middle"}">${escapeHtml(text)}</text>`).join("")}
+          ${ticks.map(([i, text]) => `<text class="st-tick" x="${x(i).toFixed(1)}" y="${H - 3}" text-anchor="${anchor(x(i))}">${escapeHtml(text)}</text>`).join("")}
           <text class="st-tick" x="${W - R}" y="${T + 2}" text-anchor="end">${escapeHtml(max.toFixed(max >= 10 ? 0 : 1).replace(".", ","))}</text>
         </svg></div>`;
     }
