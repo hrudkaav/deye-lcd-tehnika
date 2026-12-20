@@ -9,7 +9,7 @@
   const legacyCardTag = "deye-lcd-8k";
   if (customElements.get(cardTag)) return;
 
-  const version = "Alpha 0.8.54";
+  const version = "Alpha 0.8.55";
   const currentVersion = version.replace(/^[^\d]*/, "");
   const models = [3, 5, 6, 8, 10, 12, 15, 20, 30, 80, 160];
   const defaultModel = 8;
@@ -80,11 +80,11 @@
   };
   const panelCells = (config) => (Array.isArray(config?.panel_cells) ? config.panel_cells : [])
     .filter(cell => cell && typeof cell.entity === "string" && cell.entity.includes(".")).slice(0, panelCellsMax);
-  const storedWorkshop = () => { try { const value = JSON.parse(localStorage.getItem(workshopKey) || "{}"); return value && typeof value === "object" ? value : {}; } catch { return {}; } };
+  const storedWorkshop = () => { try { const value = JSON.parse(prefSync.get(workshopKey) || "{}"); return value && typeof value === "object" ? value : {}; } catch { return {}; } };
   // 0.8.51 · Fallback from the card settings (`workshop: [button-panel, air-raid]`) until the options are chosen in «Т».
   const effectiveWorkshop = (config) => {
     let saved = null;
-    try { saved = localStorage.getItem(workshopKey); } catch { saved = null; }
+    saved = prefSync.get(workshopKey);
     if (saved !== null) return storedWorkshop();
     const list = Array.isArray(config?.workshop) ? config.workshop : typeof config?.workshop === "string" ? config.workshop.split(/[\s,]+/) : [];
     return Object.fromEntries(list.filter(id => typeof id === "string" && id).map(id => [id.trim(), true]));
@@ -93,18 +93,18 @@
   // One language switch for the card and its editor: the flags in «Т» and the editor field write the same browser value.
   const languageKey = "deye-lcd-tehnika:language";
   const languageEvent = "deye-lcd-tehnika-language";
-  const storedLanguage = () => { try { const value = localStorage.getItem(languageKey); return value === "en" || value === "uk" ? value : null; } catch { return null; } };
+  const storedLanguage = () => { const value = prefSync.get(languageKey); return value === "en" || value === "uk" ? value : null; };;
   const storeLanguage = (value) => {
-    try { localStorage.setItem(languageKey, value === "en" ? "en" : "uk"); } catch { /* kept for this page only */ }
+    prefSync.set(languageKey, value === "en" ? "en" : "uk");
     prefSync.save();
     window.dispatchEvent(new CustomEvent(languageEvent, { detail:value }));
   };
   // Frame of the ТЕХНіКА cards: one switch shared with the «Графік відключень · ТЕХНіКА» card.
   const frameKey = "tehnika-cards:frame";
   const frameEvent = "tehnika-cards-frame";
-  const storedFrame = () => { try { return localStorage.getItem(frameKey) === "off" ? "off" : "on"; } catch { return "on"; } };
+  const storedFrame = () => prefSync.get(frameKey) === "off" ? "off" : "on";
   const storeFrame = (value) => {
-    try { localStorage.setItem(frameKey, value === "off" ? "off" : "on"); } catch { /* this page only */ }
+    prefSync.set(frameKey, value === "off" ? "off" : "on");
     prefSync.save();
     window.dispatchEvent(new CustomEvent(frameEvent, { detail:value }));
   };
@@ -114,7 +114,7 @@
   const appearancePrefix = "deye-lcd:appearance:";
   const prefsEvent = "deye-lcd-tehnika-prefs";
   const prefSync = {
-    key:"deye_lcd_tehnika", conn:null, loading:null, ready:false, timer:0,
+    key:"deye_lcd_tehnika", conn:null, loading:null, ready:false, timer:0, revision:0, memory:{},
     synced(name) { return name === workshopKey || name === frameKey || name === panelOpenKey || name === languageKey || name === hintKey || name === statsPeriodKey
       || name === chartRangeKey || name.startsWith(appearancePrefix + "v3:"); },
     snapshot() {
@@ -125,7 +125,7 @@
           if (name && this.synced(name)) out[name] = localStorage.getItem(name);
         }
       } catch { /* no browser store */ }
-      return out;
+      return { ...this.memory, ...out };
     },
     load(hass) {
       if (this.loading || !hass?.connection?.sendMessagePromise) return this.loading;
@@ -133,18 +133,32 @@
       this.loading = this.conn.sendMessagePromise({ type:"frontend/get_user_data", key:this.key }).then(answer => {
         const saved = answer?.value?.prefs;
         this.ready = true;
-        if (!saved || typeof saved !== "object" || !Object.keys(saved).length) { this.save(); return; }
+        if (!saved || typeof saved !== "object" || !Object.keys(saved).length) { this.save(); this.signal(false); return; }
         let changed = false;
-        try {
-          for (const [name, value] of Object.entries(saved)) {
-            if (typeof value !== "string" || !this.synced(name) || localStorage.getItem(name) === value) continue;
-            localStorage.setItem(name, value);
-            changed = true;
-          }
-        } catch { /* no browser store: the server copy cannot be applied here */ }
-        if (changed) window.dispatchEvent(new CustomEvent(prefsEvent));
-      }).catch(() => { this.ready = true; });
+        for (const [name, value] of Object.entries(saved)) {
+          if (typeof value !== "string" || !this.synced(name)) continue;
+          // 0.8.55 · The server copy is also kept in the page's memory: on iPhone/iPad the browser store
+          // may not have written it yet when the page is reloaded, or may be unavailable.
+          if (this.memory[name] !== value) this.memory[name] = value;
+          let local = null;
+          try { local = localStorage.getItem(name); } catch { local = null; }
+          if (local !== value) { changed = true; try { localStorage.setItem(name, value); } catch { /* memory copy only */ } }
+        }
+        if (changed) this.revision++;
+        this.signal(changed);
+      }).catch(() => { this.ready = true; this.signal(false); });
       return this.loading;
+    },
+    // 0.8.55 · Always tell the cards that the server answered (changed or not): a card waiting to draw its first
+    // frame stops waiting, and a card that was not on the page yet catches up by the revision when it is attached.
+    signal(changed) { window.dispatchEvent(new CustomEvent(prefsEvent, { detail:{ changed } })); },
+    get(name) {
+      try { const value = localStorage.getItem(name); if (value !== null) return value; } catch { /* no browser store */ }
+      return Object.prototype.hasOwnProperty.call(this.memory, name) ? this.memory[name] : null;
+    },
+    set(name, value) {
+      this.memory[name] = value;
+      try { localStorage.setItem(name, value); } catch { /* memory copy only */ }
     },
     save() {
       if (!this.conn || !this.ready) return;
@@ -751,7 +765,11 @@
    * of the GitHub release, and the Marketplace (HACS) downloads every asset of the release into the card's folder.
    * Nothing is loaded from the internet. */
   const assetBase = (() => { try { return new URL("./", import.meta.url).href; } catch { return "/hacsfiles/deye-lcd-tehnika/"; } })();
-  const asset3d = (name) => `${assetBase}3d-${name}.webp?v=${encodeURIComponent(currentVersion)}`;
+  // 0.8.55 · If the pictures are not next to the loaded file (for example an old copy of the card added by hand
+  // as /local/…), the card also tries the standard Marketplace (HACS) folder.
+  const assetFallback = "/hacsfiles/deye-lcd-tehnika/";
+  const assetRoot = { base:assetBase };
+  const asset3d = (name) => `${assetRoot.base}3d-${name}.webp?v=${encodeURIComponent(currentVersion)}`;
   const object3d = { solar:"sun", grid:"grid", battery:"battery", house:"house", generator:"generator" };
   const seasonal3d = new Set(["sun", "grid", "house"]);
   const picture3d = (object, night) => asset3d(seasonal3d.has(object) ? `${object}_${night ? "night" : "day"}_summer` : `${object}_${night ? "night" : "day"}`);
@@ -2190,6 +2208,8 @@
       --lcd-font:Roboto,Arial,sans-serif;
     }
     ha-card { display:block; overflow:hidden; border:1px solid #303840; border-radius:12px; background:#171b1d; padding:6px; }
+    /* 0.8.55 · First load of the page: the card stays invisible (its place is kept) until the saved look arrives, at most 1 s. */
+    :host([data-prefs-wait]) ha-card { opacity:0; }
     .screen { display:block; width:100%; height:auto; background:${screenWhite}; border-radius:5px; font-family:var(--lcd-font); }
     text { font-variant-numeric:tabular-nums; }
     .top { fill:#142b38; font-size:15px; font-weight:600; }
@@ -6473,7 +6493,7 @@ ${gridStyles}
         if (button?.dataset.workshopOption) {
           const id = button.dataset.workshopOption, enabled = effectiveWorkshop(this.config);
           if (enabled[id] === true) delete enabled[id]; else enabled[id] = true;
-          try { localStorage.setItem(workshopKey, JSON.stringify(enabled)); } catch { /* this page only */ }
+          prefSync.set(workshopKey, JSON.stringify(enabled));
           prefSync.save();
           this.applyWorkshop();
           this.update();
@@ -6567,7 +6587,7 @@ ${gridStyles}
         const tab = event.target.closest("[data-stats-period]");
         if (tab && tab.dataset.statsPeriod !== this.statsPeriod) {
           this.statsPeriod = tab.dataset.statsPeriod;
-          try { localStorage.setItem(statsPeriodKey, this.statsPeriod); } catch { /* this page only */ }
+          prefSync.set(statsPeriodKey, this.statsPeriod);
           prefSync.save();
           this.statsData = null;
           this.renderStats();
@@ -6607,7 +6627,7 @@ ${gridStyles}
       this.historyReset = select("[data-history-reset]");
       this.historyMonth.addEventListener("click", () => {
         this.historyMode = this.historyMode === "month" ? "day" : "month";
-        try { localStorage.setItem(chartRangeKey, this.historyMode); } catch { /* this page only */ }
+        prefSync.set(chartRangeKey, this.historyMode);
         prefSync.save();
         this.chartView = null;
         this.updateDetails();
@@ -6883,7 +6903,9 @@ ${gridStyles}
       window.addEventListener(frameEvent, this.onFrame);
       window.addEventListener("storage", this.onFrameStorage);
       // 0.8.51 · The server copy of the look arrived: apply it to this card.
-      this.onPrefs ??= () => {
+      this.onPrefs ??= (event) => {
+        this.endPrefsWait();
+        if (event?.detail?.changed === false && this.prefsSeen === prefSync.revision) return;
         this.visualStorageKey = null;
         this.dataset.frame = storedFrame();
         if (this.sourceConfig) this.setConfig(this.sourceConfig);
@@ -6892,10 +6914,25 @@ ${gridStyles}
         this.update?.();
       };
       window.addEventListener(prefsEvent, this.onPrefs);
+      // 0.8.55 · The server copy may have arrived while Home Assistant was still building the page and this card
+      // was not attached yet: the event was missed, so catch up now. That is why 3D needed several reloads on iPhone/iPad.
+      if (prefSync.ready && this.prefsSeen !== undefined && this.prefsSeen !== prefSync.revision) this.onPrefs();
+      // On the first load of the page wait for the server copy (at most 1 s) instead of flashing КЛАСіК first.
+      if (!prefSync.ready && !this.editorPreview && !this.prefsWaited) {
+        this.prefsWaited = true;
+        this.setAttribute("data-prefs-wait", "");
+        clearTimeout(this.prefsWaitTimer);
+        this.prefsWaitTimer = setTimeout(() => this.endPrefsWait(), 1000);
+      }
       this.syncFlowEngine();
       this.checkForUpdate();
       clearInterval(this.releaseTimer);
       this.releaseTimer = setInterval(() => this.checkForUpdate(), releaseInterval);
+    }
+
+    endPrefsWait() {
+      clearTimeout(this.prefsWaitTimer);
+      this.removeAttribute("data-prefs-wait");
     }
 
     disconnectedCallback() {
@@ -6966,7 +7003,8 @@ ${gridStyles}
       this.visualStorageKey = key;
       this.visualPreferences = {};
       try {
-        let raw = localStorage.getItem(key);
+        this.prefsSeen = prefSync.revision;
+        let raw = prefSync.get(key);
         if (raw === null) {
           // One-time migration from the older keys (address and user in the key; 0.8.11: the entity list).
           const user = this.hassData?.user?.id ?? "";
@@ -7045,8 +7083,8 @@ ${gridStyles}
 
     saveVisualPreferences() {
       let stored = true;
-      try { localStorage.setItem(this.visualStorageKey, JSON.stringify(this.visualPreferences)); }
-      catch { stored = false; }
+      prefSync.set(this.visualStorageKey, JSON.stringify(this.visualPreferences));
+      try { stored = localStorage.getItem(this.visualStorageKey) !== null; } catch { stored = false; }
       prefSync.save();
       // Reuse setConfig so paths, icons, menus and graphs all get the same theme immediately.
       this.setConfig(this.sourceConfig ?? this.config);
@@ -7145,7 +7183,7 @@ ${gridStyles}
           : `<p class="ap-note">${t("КЛАСіК keeps the original Deye flow lines. Motion settings are in ТЕХНіКА and 3D.", "КЛАСіК зберігає оригінальні лінії потоків Deye. Налаштування руху — у ТЕХНіКА та 3D.")}</p>`;
       } else body = `<div class="ap-grid">
           ${row("theme", t("Theme", "Тема"), button("lcd_theme", "classic", "КЛАСіК") + button("lcd_theme", "technika", "ТЕХНіКА") + button("lcd_theme", "3d", "3D"))}
-          ${config.lcd_theme === "3d" && this.missing3dFiles ? `<p class="ap-note" role="status">${t("3D pictures were not found next to the card, so the usual gauges are shown. Update the card in the Marketplace (HACS) and reload the page.", "Картинки 3D не знайдено поруч із карткою, тому показано звичайні шкали. Оновіть картку в Маркетплейсі (HACS) і перезавантажте сторінку.")}</p>` : ""}
+          ${config.lcd_theme === "3d" && this.missing3dFiles ? `<p class="ap-note" role="status">${t("3D pictures were not found next to the card, so the usual gauges are shown. Update the card in the Marketplace (HACS) and reload the page.", "Картинки 3D не знайдено поруч із карткою, тому показано звичайні шкали. Оновіть картку в Маркетплейсі (HACS) і перезавантажте сторінку.")}<br><small>${escapeHtml(t("Looked in: ", "Шукали тут: ") + assetBase + (assetBase !== assetFallback ? ` · ${assetFallback}` : ""))}</small></p>` : ""}
           ${show3d ? row("scene3d", t("3D view", "Режим 3D"), button("lcd_scene3d", "scene", t("Scene", "Сцена")) + button("lcd_scene3d", "separate", t("Separate", "Окремо"))) : ""}
           <span class="ap-label" id="ap-mode">${t("Look", "Вигляд")}</span>
           <div class="ap-seg ap-look" role="group" aria-labelledby="ap-mode">
@@ -7227,7 +7265,7 @@ ${gridStyles}
       this.detailsData = null;
       // 0.8.52 · The window opens on the last chosen chart (24 h or month).
       let range = "day";
-      try { range = localStorage.getItem(chartRangeKey) === "month" ? "month" : "day"; } catch { range = "day"; }
+      range = prefSync.get(chartRangeKey) === "month" ? "month" : "day";
       this.historyMode = range;
       this.chartView = null;
       this.detailsScreen.dataset.source = gauge.source;
@@ -8448,7 +8486,7 @@ ${gridStyles}
 
     togglePanel() {
       const open = this.panelRow.hasAttribute("hidden");
-      try { localStorage.setItem(panelOpenKey, open ? "1" : "0"); } catch { /* this page only */ }
+      prefSync.set(panelOpenKey, open ? "1" : "0");
       prefSync.save();
       this.panelDialogState = null;
       this.updatePanel(true);
@@ -8462,7 +8500,7 @@ ${gridStyles}
       // «up» opens over the card (its height never changes), «down» opens under it.
       this.panel.dataset.dir = this.config?.panel_direction === "down" ? "down" : "up";
       let open = false;
-      try { open = localStorage.getItem(panelOpenKey) === "1"; } catch { open = false; }
+      open = prefSync.get(panelOpenKey) === "1";
       this.panelRow.toggleAttribute("hidden", !open);
       const t = this.t.bind(this);
       const states = this.hassData?.states ?? {};
@@ -8502,7 +8540,7 @@ ${gridStyles}
     openStats() {
       if (!this.config || !this.settingsScreen.hidden || this.detailsKey) return;
       let period = "day";
-      try { period = ["day", "week", "month", "year"].includes(localStorage.getItem(statsPeriodKey)) ? localStorage.getItem(statsPeriodKey) : "day"; } catch { period = "day"; }
+      try { period = ["day", "week", "month", "year"].includes(prefSync.get(statsPeriodKey)) ? prefSync.get(statsPeriodKey) : "day"; } catch { period = "day"; }
       this.statsPeriod = period;
       this.statsData = null;
       this.statsError = "";
@@ -8856,7 +8894,7 @@ ${gridStyles}
       if (!this.tapHint || this.tapHint.hasAttribute("hidden")) return;
       this.tapHint.setAttribute("hidden", "");
       delete this.dataset.tapHint;
-      try { localStorage.setItem(hintKey, "1"); } catch { /* this page only */ }
+      prefSync.set(hintKey, "1");
       prefSync.save();
     }
 
@@ -8904,7 +8942,7 @@ ${gridStyles}
     updateTapHint() {
       if (!this.tapHint) return;
       let seen = false;
-      try { seen = localStorage.getItem(hintKey) === "1"; } catch { seen = true; }
+      seen = prefSync.get(hintKey) === "1";
       const linked = hasEditorBinding(this.config?.pv_power);
       const show = !seen && linked && !this.editorPreview && Boolean(this.hassData);
       this.tapHint.toggleAttribute("hidden", !show);
@@ -9065,7 +9103,7 @@ ${gridStyles}
         if (!image.hasAttribute("data-watch3d")) {
           // A picture that cannot be loaded switches the card back to the usual ТЕХНіКА gauges instead of empty circles.
           image.setAttribute("data-watch3d", "");
-          image.addEventListener("error", () => this.missing3d());
+          image.addEventListener("error", () => this.picture3dFailed(image));
         }
         // 0.8.37 · No grid: the scene and the grid picture show the repair crew at the poles.
         if (image.hasAttribute("data-scene3d")) image.setAttribute("href", asset3d(`scene_${night ? "night" : "day"}_summer${outage ? "_outage" : ""}`));
@@ -9075,12 +9113,50 @@ ${gridStyles}
       }
     }
 
+    // 0.8.55 · One picture that failed (a short network drop on a phone) no longer turns 3D off for the whole visit:
+    // try it again, then the standard HACS folder; only when the pictures are really missing, show the usual gauges.
+    picture3dFailed(image) {
+      if (this.missing3dFiles || this.dataset.look !== "3d") return;
+      const href = image.getAttribute("href") ?? "";
+      const tries = Number(image.dataset.tries3d ?? 0);
+      if (!href || tries >= 2) { this.missing3d(); return; }
+      image.dataset.tries3d = String(tries + 1);
+      const name = href.replace(/^.*\/3d-/, "").replace(/\.webp.*$/, "");
+      if (tries === 1 && assetRoot.base !== assetFallback) assetRoot.base = assetFallback;
+      setTimeout(() => image.setAttribute("href", `${asset3d(name)}&r=${Date.now()}`), tries === 0 ? 800 : 0);
+    }
+
     missing3d() {
       if (this.missing3dFiles || this.dataset.look !== "3d") return;
       this.missing3dFiles = true;
       delete this.dataset.look;
       this.removeAttribute("data-night");
       if (!this.appearanceDialog.hidden && !this.workshopView) this.renderAppearance();
+      this.schedule3dProbe();
+    }
+
+    // Check again a little later (the connection may come back): one probe picture per folder, up to 5 times.
+    schedule3dProbe() {
+      this.probe3dCount = (this.probe3dCount ?? 0) + 1;
+      if (this.probe3dCount > 5) return;
+      clearTimeout(this.probe3dTimer);
+      this.probe3dTimer = setTimeout(() => {
+        const probe = new Image();
+        const bases = [...new Set([assetBase, assetFallback])];
+        const tryBase = (i) => {
+          if (i >= bases.length) { this.schedule3dProbe(); return; }
+          probe.onload = () => {
+            if (!this.isConnected) return;
+            assetRoot.base = bases[i];
+            this.missing3dFiles = false;
+            for (const image of this.screen.querySelectorAll("[data-watch3d]")) { delete image.dataset.tries3d; image.removeAttribute("href"); }
+            if (this.sourceConfig) this.setConfig(this.sourceConfig);
+          };
+          probe.onerror = () => tryBase(i + 1);
+          probe.src = `${bases[i]}3d-battery_day.webp?v=${encodeURIComponent(currentVersion)}&r=${Date.now()}`;
+        };
+        tryBase(0);
+      }, 60000);
     }
 
     update() {
